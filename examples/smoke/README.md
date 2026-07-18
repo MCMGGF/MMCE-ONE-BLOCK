@@ -50,7 +50,10 @@ The fixture includes:
 - `config/modularmachinery/machinery/starter_machine.json` - a tiny backing MMCE machine so MMCE One Block can resolve `machine: starter_machine`.
 - `config/modularmachinery/recipes/starter_machine_cobblestone_to_stone.json` - a one-input, one-output recipe for smoke testing.
 - `config/mmce-one-block/machines/starter_controller.json` - the single-block controller definition.
-- `config/mmceguiext/styles/starter_controller.json` - standalone MMCEGE style keyed by `mmceoneblock:starter_controller`, with text, button, progress bar, and dynamic visual entries.
+- `config/mmce-one-block/machines/starter_factory_controller.json` - a forced factory-controller definition for exercising the true MMCE factory container path.
+- `config/mmce-one-block/machines/advanced_mana_pool_controller.json` - advanced mana pool render sample that exercises multi-texture blocks, render states, legacy `texture`, and `textureLevels` with only real resource locations.
+- `config/mmceguiext/styles/starter_controller.json` - standalone MMCEGE style keyed by `mmceoneblock:starter_controller`, with text, button, progress bar, dynamic visual, slot group, and player inventory entries.
+- `config/mmceguiext/styles/factory_controller.json` - standalone MMCEGE factory style keyed by `mmceoneblock:factory_controller`, with provider-aligned slot layout and factory thread tooltip mode.
 
 The style file is intentionally outside `config/modularmachinery/machinery/` so
 packs do not need to edit the backing MMCE machine JSON just to style a
@@ -69,8 +72,8 @@ through the Forge GUI handler; if CI does not retain the client tile after serve
 placement, it directly constructs the same one-block container and MMCEGE GUI
 bridge after server placement has already succeeded.
 Unit tests parse the style fixture through MMCEGE's machine-style parser so the
-text, button, progress bar, and dynamic visual entries cannot silently drift out
-of schema. The dev validation smoke proves real server-side placement, structure
+text, button, progress bar, dynamic visual, slot layout, player inventory, and
+factory tooltip entries cannot silently drift out of schema. The dev validation smoke proves real server-side placement, structure
 formation, recipe execution, addon NBT payload, chunk reload persistence,
 comparator formed output, and real destroy/drop cleanup for this fixture. It
 does not prove shift-click mouse handling, pixel-level visual GUI rendering, or

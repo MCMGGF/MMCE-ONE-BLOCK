@@ -1,0 +1,60 @@
+{
+  "id": "advanced_mana_pool_controller",
+  "machine": "starter_machine",
+  "enabled": true,
+  "displayName": "MMCE One Block Advanced Mana Pool Controller",
+  "block": {
+    "model": "mmceoneblock:advanced_mana_pool_controller",
+    "itemModel": "mmceoneblock:advanced_mana_pool_controller",
+    "texture": "mmceoneblock:blocks/advanced_mana_pool_side",
+    "textures": {
+      "particle": "mmceoneblock:blocks/advanced_mana_pool_side",
+      "base": "mmceoneblock:blocks/advanced_mana_pool_base",
+      "side": "mmceoneblock:blocks/advanced_mana_pool_side",
+      "inner": "mmceoneblock:blocks/advanced_mana_pool_inner",
+      "fluid": "mmceoneblock:blocks/advanced_mana_pool_fluid",
+      "port": "mmceoneblock:blocks/advanced_mana_pool_port"
+    },
+    "states": {
+      "unformed": {
+        "texture": "mmceoneblock:blocks/advanced_mana_pool_base"
+      },
+      "idle": {
+        "model": "mmceoneblock:advanced_mana_pool_controller",
+        "textures": {
+          "port": "mmceoneblock:blocks/advanced_mana_pool_port"
+        }
+      },
+      "working": {
+        "model": "mmceoneblock:advanced_mana_pool_controller",
+        "texture": "mmceoneblock:blocks/advanced_mana_pool_port",
+        "textures": {
+          "fluid": "mmceoneblock:blocks/advanced_mana_pool_fluid"
+        }
+      }
+    },
+    "textureLevels": [
+      {
+        "content": "fluid",
+        "minFillRatio": 0.25,
+        "textures": {
+          "fluid": "mmceoneblock:blocks/advanced_mana_pool_fluid"
+        }
+      },
+      {
+        "content": "energy",
+        "minFillRatio": 0.75,
+        "texture": "mmceoneblock:blocks/advanced_mana_pool_port"
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "item_input",
+      "id": "items_in",
+      "displayName": "Item Input",
+      "slots": 1
+    }
+  ],
+  "guiStyle": "mmceoneblock:starter_controller"
+}

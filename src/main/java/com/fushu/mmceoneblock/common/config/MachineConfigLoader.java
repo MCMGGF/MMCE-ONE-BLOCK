@@ -17,10 +17,12 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -107,14 +109,18 @@ public final class MachineConfigLoader {
             MachineBlockDefinition block = parseBlock(root, file);
             List<MachineComponentDefinition> components = parseComponents(root, file);
             String guiStyle = parseGuiStyle(root, id, file);
+            ControllerType controllerType = parseControllerType(root, id, file);
+            String factoryGuiStyle = parseOptionalString(root, file, "factoryGuiStyle");
 
             validateComponents(components, file);
             if (!enabled) {
                 LOGGER.info("Skipping disabled machine definition {} from {}", id, file);
-                return new MachineDefinition(id, machine, false, displayName, block, components, guiStyle, file);
+                return new MachineDefinition(id, machine, false, displayName, block, components, guiStyle, file,
+                    controllerType, factoryGuiStyle);
             }
 
-            return new MachineDefinition(id, machine, true, displayName, block, components, guiStyle, file);
+            return new MachineDefinition(id, machine, true, displayName, block, components, guiStyle, file,
+                controllerType, factoryGuiStyle);
         } catch (MachineConfigException ex) {
             throw ex;
         } catch (Exception ex) {
@@ -167,10 +173,184 @@ public final class MachineConfigLoader {
             throw new MachineConfigException("Machine config " + file + " is missing block");
         }
         String model = requireString(blockNode, file, "model");
-        String texture = requireString(blockNode, file, "texture");
         validateResourceLocation(model, file, "block.model");
-        validateResourceLocation(texture, file, "block.texture");
-        return new MachineBlockDefinition(model, texture);
+        Map<String, String> textures = parseTextureSlots(blockNode, file, "block");
+        String legacyTexture = getOptionalString(blockNode, file, "texture");
+        if (legacyTexture != null && !legacyTexture.trim().isEmpty()) {
+            validateResourceLocation(legacyTexture, file, "block.texture");
+            String previous = textures.put("all", legacyTexture.trim().toLowerCase(Locale.ROOT));
+            if (previous != null && !previous.equalsIgnoreCase(legacyTexture.trim())) {
+                throw new MachineConfigException(
+                    "Machine config " + file + " has conflicting block.texture and block.textures.all"
+                );
+            }
+        }
+        if (textures.isEmpty()) {
+            throw new MachineConfigException("Machine config " + file + " is missing block.texture or block.textures");
+        }
+
+        String itemModel = getOptionalString(blockNode, file, "itemModel");
+        if (itemModel != null && !itemModel.trim().isEmpty()) {
+            validateResourceLocation(itemModel, file, "block.itemModel");
+            itemModel = itemModel.trim().toLowerCase(Locale.ROOT);
+        } else {
+            itemModel = null;
+        }
+
+        Map<MachineBlockDefinition.RenderState, MachineBlockDefinition.ModelVariant> states =
+            parseStateVariants(blockNode, file);
+        List<MachineBlockDefinition.TextureLevel> textureLevels = parseTextureLevels(blockNode, file);
+        return new MachineBlockDefinition(model.trim().toLowerCase(Locale.ROOT), itemModel, textures, states, textureLevels);
+    }
+
+    private static Map<String, String> parseTextureSlots(JsonObject node, Path file, String scope) {
+        Map<String, String> out = new LinkedHashMap<String, String>();
+        if (node == null || !node.has("textures")) {
+            return out;
+        }
+        JsonElement textureElement = node.get("textures");
+        if (!textureElement.isJsonObject()) {
+            throw new MachineConfigException("Machine config " + file + " has an invalid " + scope + ".textures; expected an object");
+        }
+        JsonObject textureNode = textureElement.getAsJsonObject();
+        for (Map.Entry<String, JsonElement> entry : textureNode.entrySet()) {
+            String slot = entry.getKey() == null ? "" : entry.getKey().trim();
+            JsonElement value = entry.getValue();
+            if (slot.isEmpty() || !slot.matches("[A-Za-z0-9_./-]+")) {
+                throw new MachineConfigException("Machine config " + file + " has an invalid " + scope + ".textures slot '" + entry.getKey() + "'");
+            }
+            if (value == null || !value.isJsonPrimitive() || !value.getAsJsonPrimitive().isString()
+                || value.getAsString().trim().isEmpty()) {
+                throw new MachineConfigException("Machine config " + file + " has an invalid " + scope + ".textures." + slot);
+            }
+            String texture = value.getAsString().trim().toLowerCase(Locale.ROOT);
+            validateResourceLocation(texture, file, scope + ".textures." + slot);
+            out.put(slot, texture);
+        }
+        return out;
+    }
+
+    private static Map<MachineBlockDefinition.RenderState, MachineBlockDefinition.ModelVariant> parseStateVariants(
+        JsonObject blockNode,
+        Path file
+    ) {
+        JsonObject stateNode = getObject(blockNode, "states");
+        if (blockNode != null && blockNode.has("states") && stateNode == null) {
+            throw new MachineConfigException("Machine config " + file + " has an invalid block.states; expected an object");
+        }
+        Map<MachineBlockDefinition.RenderState, MachineBlockDefinition.ModelVariant> out =
+            new LinkedHashMap<MachineBlockDefinition.RenderState, MachineBlockDefinition.ModelVariant>();
+        if (stateNode == null) {
+            return out;
+        }
+        for (Map.Entry<String, JsonElement> entry : stateNode.entrySet()) {
+            MachineBlockDefinition.RenderState state = parseRenderState(entry.getKey(), file);
+            if (entry.getValue() == null || !entry.getValue().isJsonObject()) {
+                throw new MachineConfigException("Machine config " + file + " has an invalid block.states." + entry.getKey());
+            }
+            JsonObject variantNode = entry.getValue().getAsJsonObject();
+            String model = getOptionalString(variantNode, file, "model");
+            if (model != null && !model.trim().isEmpty()) {
+                validateResourceLocation(model, file, "block.states." + entry.getKey() + ".model");
+                model = model.trim().toLowerCase(Locale.ROOT);
+            } else {
+                model = null;
+            }
+            Map<String, String> textures = parseTextureSlots(variantNode, file, "block.states." + entry.getKey());
+            String legacyTexture = getOptionalString(variantNode, file, "texture");
+            if (legacyTexture != null && !legacyTexture.trim().isEmpty()) {
+                validateResourceLocation(legacyTexture, file, "block.states." + entry.getKey() + ".texture");
+                String previous = textures.put("all", legacyTexture.trim().toLowerCase(Locale.ROOT));
+                if (previous != null && !previous.equalsIgnoreCase(legacyTexture.trim())) {
+                    throw new MachineConfigException(
+                        "Machine config " + file + " has conflicting texture aliases in block.states." + entry.getKey()
+                    );
+                }
+            }
+            if (model == null && textures.isEmpty()) {
+                throw new MachineConfigException(
+                    "Machine config " + file + " block.states." + entry.getKey() + " must define model or textures"
+                );
+            }
+            out.put(state, new MachineBlockDefinition.ModelVariant(model, textures));
+        }
+        return out;
+    }
+
+    private static MachineBlockDefinition.RenderState parseRenderState(String raw, Path file) {
+        String normalized = raw == null ? "" : raw.trim().toLowerCase(Locale.ROOT);
+        if ("unformed".equals(normalized)) {
+            return MachineBlockDefinition.RenderState.UNFORMED;
+        }
+        if ("idle".equals(normalized)) {
+            return MachineBlockDefinition.RenderState.IDLE;
+        }
+        if ("working".equals(normalized)) {
+            return MachineBlockDefinition.RenderState.WORKING;
+        }
+        throw new MachineConfigException("Machine config " + file + " has an invalid block state '" + raw + "'");
+    }
+
+    private static List<MachineBlockDefinition.TextureLevel> parseTextureLevels(JsonObject blockNode, Path file) {
+        JsonArray levels = getArray(blockNode, "textureLevels");
+        if (blockNode != null && blockNode.has("textureLevels") && levels == null) {
+            throw new MachineConfigException("Machine config " + file + " has an invalid block.textureLevels; expected an array");
+        }
+        if (levels == null) {
+            return Collections.emptyList();
+        }
+        List<MachineBlockDefinition.TextureLevel> out = new ArrayList<MachineBlockDefinition.TextureLevel>();
+        Set<String> seen = new HashSet<String>();
+        for (int index = 0; index < levels.size(); index++) {
+            JsonElement element = levels.get(index);
+            if (element == null || !element.isJsonObject()) {
+                throw new MachineConfigException("Machine config " + file + " has an invalid block.textureLevels entry at index " + index);
+            }
+            JsonObject levelNode = element.getAsJsonObject();
+            String content = requireString(levelNode, file, "content").toLowerCase(Locale.ROOT);
+            if (!"fluid".equals(content) && !"gas".equals(content) && !"energy".equals(content)) {
+                throw new MachineConfigException("Machine config " + file + " has an invalid block.textureLevels content '" + content + "'");
+            }
+            JsonElement ratioNode = levelNode.get("minFillRatio");
+            if (ratioNode == null || !ratioNode.isJsonPrimitive() || !ratioNode.getAsJsonPrimitive().isNumber()) {
+                throw new MachineConfigException("Machine config " + file + " is missing block.textureLevels.minFillRatio at index " + index);
+            }
+            double minFillRatio = ratioNode.getAsDouble();
+            if (Double.isNaN(minFillRatio) || Double.isInfinite(minFillRatio) || minFillRatio < 0.0D || minFillRatio > 1.0D) {
+                throw new MachineConfigException("Machine config " + file + " has block.textureLevels.minFillRatio outside 0..1 at index " + index);
+            }
+            String model = getOptionalString(levelNode, file, "model");
+            if (model != null && !model.trim().isEmpty()) {
+                validateResourceLocation(model, file, "block.textureLevels.model");
+                model = model.trim().toLowerCase(Locale.ROOT);
+            } else {
+                model = null;
+            }
+            Map<String, String> textures = parseTextureSlots(levelNode, file, "block.textureLevels");
+            String legacyTexture = getOptionalString(levelNode, file, "texture");
+            if (legacyTexture != null && !legacyTexture.trim().isEmpty()) {
+                validateResourceLocation(legacyTexture, file, "block.textureLevels.texture");
+                String previous = textures.put("all", legacyTexture.trim().toLowerCase(Locale.ROOT));
+                if (previous != null && !previous.equalsIgnoreCase(legacyTexture.trim())) {
+                    throw new MachineConfigException(
+                        "Machine config " + file + " has conflicting texture aliases in block.textureLevels at index " + index
+                    );
+                }
+            }
+            if (model == null && textures.isEmpty()) {
+                throw new MachineConfigException(
+                    "Machine config " + file + " block.textureLevels entry " + index + " must define model or textures"
+                );
+            }
+            String key = content + "|" + minFillRatio;
+            if (!seen.add(key)) {
+                throw new MachineConfigException(
+                    "Machine config " + file + " contains duplicate block.textureLevels entry for " + content + " at " + minFillRatio
+                );
+            }
+            out.add(new MachineBlockDefinition.TextureLevel(content, minFillRatio, model, textures));
+        }
+        return out;
     }
 
     private static List<MachineComponentDefinition> parseComponents(JsonObject root, Path file) {
@@ -221,6 +401,23 @@ public final class MachineConfigLoader {
             out.add(new MachineComponentDefinition(normalizedType, id, enabled, displayName, component));
         }
         return out;
+    }
+
+    private static ControllerType parseControllerType(JsonObject root, String id, Path file) {
+        String raw = getOptionalString(root, file, "controllerType");
+        if (raw == null || raw.trim().isEmpty()) {
+            return ControllerType.AUTO;
+        }
+        ControllerType parsed = ControllerType.fromString(raw);
+        if (parsed == ControllerType.AUTO && !"auto".equals(raw.trim().toLowerCase(Locale.ROOT))) {
+            throw new MachineConfigException("Machine config " + file + " has an illegal controllerType '" + raw + "'");
+        }
+        return parsed;
+    }
+
+    private static String parseOptionalString(JsonObject obj, Path file, String key) {
+        String value = getOptionalString(obj, file, key);
+        return value == null ? null : value.trim();
     }
 
     private static String parseGuiStyle(JsonObject root, String id, Path file) {

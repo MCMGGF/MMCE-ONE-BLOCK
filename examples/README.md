@@ -7,6 +7,7 @@ This folder holds the pack-facing sample files for MMCE One Block.
 - `one-block-machine.json` - addon machine definition for `config/mmce-one-block/machines/`
 - `client.cfg.sample` - client config sample with the MMCEGE keys this pack expects
 - `smoke/` - minimal runtime fixture for local `runClient` / `runServer` checks
+- `smoke/config/mmce-one-block/machines/advanced_mana_pool_controller.json` - advanced mana pool sample showing `textures`, state variants, legacy `texture`, and `textureLevels` against real resource paths
 
 ## Install order
 

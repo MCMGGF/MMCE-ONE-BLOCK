@@ -61,7 +61,10 @@ public final class OneBlockExampleFixtureTest {
         assertTrue(Files.isRegularFile(smokeConfig.resolve("modularmachinery/machinery/starter_machine.json")));
         assertTrue(Files.isRegularFile(smokeConfig.resolve("modularmachinery/recipes/starter_machine_cobblestone_to_stone.json")));
         assertTrue(Files.isRegularFile(smokeConfig.resolve("mmce-one-block/machines/starter_controller.json")));
+        assertTrue(Files.isRegularFile(smokeConfig.resolve("mmce-one-block/machines/starter_factory_controller.json")));
+        assertTrue(Files.isRegularFile(smokeConfig.resolve("mmce-one-block/machines/advanced_mana_pool_controller.json")));
         assertTrue(Files.isRegularFile(smokeConfig.resolve("mmceguiext/styles/starter_controller.json")));
+        assertTrue(Files.isRegularFile(smokeConfig.resolve("mmceguiext/styles/factory_controller.json")));
 
         try (Stream<Path> stream = Files.walk(smokeConfig)) {
             for (Path file : stream.filter(path -> path.getFileName().toString().endsWith(".json")).toArray(Path[]::new)) {
@@ -73,12 +76,23 @@ public final class OneBlockExampleFixtureTest {
         }
 
         JsonObject oneBlock = parse(smokeConfig.resolve("mmce-one-block/machines/starter_controller.json"));
+        JsonObject factoryOneBlock = parse(smokeConfig.resolve("mmce-one-block/machines/starter_factory_controller.json"));
+        JsonObject advancedOneBlock = parse(smokeConfig.resolve("mmce-one-block/machines/advanced_mana_pool_controller.json"));
         JsonObject style = parse(smokeConfig.resolve("mmceguiext/styles/starter_controller.json"));
+        JsonObject factoryStyle = parse(smokeConfig.resolve("mmceguiext/styles/factory_controller.json"));
 
         assertEquals("starter_machine", oneBlock.get("machine").getAsString());
         assertEquals("mmceoneblock:starter_controller", oneBlock.get("guiStyle").getAsString());
+        assertEquals("factory", factoryOneBlock.get("controllerType").getAsString());
+        assertEquals("mmceoneblock:factory_controller", factoryOneBlock.get("factoryGuiStyle").getAsString());
+        assertEquals("mmceoneblock:advanced_mana_pool_controller", advancedOneBlock.getAsJsonObject("block").get("model").getAsString());
+        assertTrue(advancedOneBlock.getAsJsonObject("block").getAsJsonObject("textures").has("base"));
+        assertTrue(advancedOneBlock.getAsJsonObject("block").getAsJsonObject("states").has("working"));
+        assertEquals(2, advancedOneBlock.getAsJsonObject("block").getAsJsonArray("textureLevels").size());
         assertEquals("mmceoneblock:starter_controller", style.get("registryname").getAsString());
         assertTrue(style.getAsJsonObject("mmce_gui_ext").has("machineController"));
+        assertEquals("mmceoneblock:factory_controller", factoryStyle.get("registryname").getAsString());
+        assertTrue(factoryStyle.getAsJsonObject("mmce_gui_ext").has("factoryController"));
     }
 
     @Test
@@ -117,6 +131,44 @@ public final class OneBlockExampleFixtureTest {
         assertEquals("recipeProgress", field(field(dynamicVisuals.get(0), "source"), "metric"));
         assertEquals("fill", field(field(dynamicVisuals.get(0), "renderer"), "type"));
         assertEquals("right", field(field(dynamicVisuals.get(0), "renderer"), "direction"));
+
+        List<?> slotGroups = listField(machineStyle, "slotGroups");
+        assertEquals(3, slotGroups.size());
+        assertEquals("input", field(slotGroups.get(0), "id"));
+        assertEquals(Integer.valueOf(8), field(slotGroups.get(0), "x"));
+        assertEquals(Integer.valueOf(17), field(slotGroups.get(0), "y"));
+        assertEquals(Integer.valueOf(2), field(slotGroups.get(0), "rows"));
+        assertEquals(Integer.valueOf(5), field(slotGroups.get(0), "cols"));
+        assertEquals("output", field(slotGroups.get(1), "id"));
+        assertEquals(Integer.valueOf(8), field(slotGroups.get(1), "x"));
+        assertEquals(Integer.valueOf(66), field(slotGroups.get(1), "y"));
+        assertEquals("blueprint", field(slotGroups.get(2), "id"));
+        assertEquals(Integer.valueOf(151), field(slotGroups.get(2), "x"));
+        assertEquals(Integer.valueOf(8), field(slotGroups.get(2), "y"));
+
+        Object playerInv = field(machineStyle, "playerInventory");
+        assertNotNull(playerInv);
+        assertEquals(Integer.valueOf(8), field(playerInv, "x"));
+        assertEquals(Integer.valueOf(131), field(playerInv, "y"));
+        assertEquals(Integer.valueOf(8), field(playerInv, "hotbarX"));
+        assertEquals(Integer.valueOf(189), field(playerInv, "hotbarY"));
+
+        Path factoryStyleFile = Paths.get("examples", "smoke", "config", "mmceguiext", "styles", "factory_controller.json");
+        Object factoryResult = parseMmcegeMachineJson(factoryStyleFile.toString(), read(factoryStyleFile));
+        assertEquals("mmceoneblock:factory_controller", field(factoryResult, "namespacedKey"));
+        assertTrue(listField(factoryResult, "warnings").isEmpty());
+
+        Object factoryStyle = field(factoryResult, "factoryStyle");
+        assertNotNull(factoryStyle);
+        assertEquals("tooltip", field(factoryStyle, "threadQueueMode"));
+        assertEquals(Boolean.TRUE, field(factoryStyle, "threadTooltip"));
+        List<?> factorySlotGroups = listField(factoryStyle, "slotGroups");
+        assertEquals(1, factorySlotGroups.size());
+        assertEquals("blueprint", field(factorySlotGroups.get(0), "id"));
+        Object factoryPlayerInv = field(factoryStyle, "playerInventory");
+        assertNotNull(factoryPlayerInv);
+        assertEquals(Integer.valueOf(112), field(factoryPlayerInv, "x"));
+        assertEquals(Integer.valueOf(131), field(factoryPlayerInv, "y"));
     }
 
     private static String read(Path file) throws IOException {
