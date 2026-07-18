@@ -1,7 +1,9 @@
 package com.fushu.mmceoneblock.common.network;
 
 import com.fushu.mmceoneblock.common.container.ContainerSingleBlockController;
-import hellfirepvp.modularmachinery.common.tiles.TileMachineController;
+import com.fushu.mmceoneblock.common.container.ContainerSingleBlockFactoryController;
+import com.fushu.mmceoneblock.common.tile.TileSingleBlockFactoryController;
+import com.fushu.mmceoneblock.common.tile.TileSingleBlockMachineController;
 import net.minecraft.entity.player.EntityPlayer;
 import net.minecraft.tileentity.TileEntity;
 import net.minecraft.util.math.BlockPos;
@@ -13,41 +15,33 @@ import java.lang.reflect.Method;
 
 public class GuiHandler implements IGuiHandler {
     public static final int GUI_SINGLE_BLOCK_CONTROLLER = 1;
+    public static final int GUI_SINGLE_BLOCK_FACTORY_CONTROLLER = 2;
+    private static final ClientGuiBridgeLookup CLIENT_GUI_BRIDGE = new ClientGuiBridgeLookup();
 
     @Override
     public Object getServerGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
-        if (id != GUI_SINGLE_BLOCK_CONTROLLER || !canOpen(player, world, x, y, z)) {
+        if (!canOpen(player, world, x, y, z)) {
             return null;
         }
-
         TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
-        if (!(tile instanceof TileMachineController)) {
-            return null;
-        }
-        return new ContainerSingleBlockController((TileMachineController) tile, player);
+
+        return createServerGuiElement(id, tile, player);
     }
 
     @Override
     public Object getClientGuiElement(int id, EntityPlayer player, World world, int x, int y, int z) {
-        if (id != GUI_SINGLE_BLOCK_CONTROLLER || !canOpen(player, world, x, y, z)) {
+        if (!canOpen(player, world, x, y, z)) {
             return null;
         }
-
         TileEntity tile = world.getTileEntity(new BlockPos(x, y, z));
-        if (!(tile instanceof TileMachineController)) {
-            return null;
-        }
 
-        ContainerSingleBlockController container = new ContainerSingleBlockController((TileMachineController) tile, player);
-        Object gui = createClientGui(container);
-        return gui;
+        return createClientGuiElement(id, tile, player);
     }
 
     private boolean canOpen(EntityPlayer player, World world, int x, int y, int z) {
         if (player == null || world == null) {
             return false;
         }
-
         BlockPos pos = new BlockPos(x, y, z);
         return world.isBlockLoaded(pos)
             && player.world == world
@@ -55,13 +49,167 @@ public class GuiHandler implements IGuiHandler {
     }
 
     @Nullable
+    static Object createServerGuiElement(int id, @Nullable TileEntity tile, EntityPlayer player) {
+        if (id == GUI_SINGLE_BLOCK_FACTORY_CONTROLLER) {
+            if (!isSingleBlockFactoryControllerTile(tile)) {
+                return null;
+            }
+            return createFactoryContainer((TileSingleBlockFactoryController) tile, player);
+        }
+        if (id == GUI_SINGLE_BLOCK_CONTROLLER) {
+            if (!isSingleBlockMachineControllerTile(tile)) {
+                return null;
+            }
+            return new ContainerSingleBlockController((TileSingleBlockMachineController) tile, player);
+        }
+        return null;
+    }
+
+    @Nullable
+    static Object createClientGuiElement(int id, @Nullable TileEntity tile, EntityPlayer player) {
+        if (id == GUI_SINGLE_BLOCK_FACTORY_CONTROLLER) {
+            if (!isSingleBlockFactoryControllerTile(tile)) {
+                return null;
+            }
+            ContainerSingleBlockFactoryController container = createFactoryContainer((TileSingleBlockFactoryController) tile, player);
+            Object gui = createFactoryClientGui(container);
+            return gui != null ? gui : container;
+        }
+        if (id == GUI_SINGLE_BLOCK_CONTROLLER) {
+            if (!isSingleBlockMachineControllerTile(tile)) {
+                return null;
+            }
+            ContainerSingleBlockController container = new ContainerSingleBlockController((TileSingleBlockMachineController) tile, player);
+            Object gui = createClientGui(container);
+            return gui != null ? gui : container;
+        }
+        return null;
+    }
+
+    static boolean isSingleBlockMachineControllerTile(@Nullable TileEntity tile) {
+        return tile != null && tile.getClass() == TileSingleBlockMachineController.class;
+    }
+
+    static boolean isSingleBlockFactoryControllerTile(@Nullable TileEntity tile) {
+        return tile != null && tile.getClass() == TileSingleBlockFactoryController.class;
+    }
+
+    private static ContainerSingleBlockFactoryController createFactoryContainer(TileSingleBlockFactoryController owner, EntityPlayer opening) {
+        return new ContainerSingleBlockFactoryController(owner, opening);
+    }
+
+    @Nullable
     private Object createClientGui(ContainerSingleBlockController container) {
-        try {
-            Class<?> bridgeClass = Class.forName("com.fushu.mmceoneblock.client.ClientGuiBridge");
-            Method method = bridgeClass.getMethod("createSingleBlockControllerGui", ContainerSingleBlockController.class);
-            return method.invoke(null, container);
-        } catch (ReflectiveOperationException | LinkageError ignored) {
-            return null;
+        return CLIENT_GUI_BRIDGE.openSingleBlockControllerGui(container);
+    }
+
+    @Nullable
+    private Object createFactoryClientGui(ContainerSingleBlockFactoryController container) {
+        return CLIENT_GUI_BRIDGE.openSingleBlockFactoryControllerGui(container);
+    }
+
+    static ClientGuiBridgeLookup getClientGuiBridgeLookup() {
+        return CLIENT_GUI_BRIDGE;
+    }
+
+    static final class ClientGuiBridgeLookup {
+        private static final String BRIDGE_CLASS_NAME = "com.fushu.mmceoneblock.client.ClientGuiBridge";
+
+        private volatile boolean bridgeClassResolved;
+        @Nullable
+        private volatile Class<?> bridgeClass;
+        private volatile boolean machineControllerMethodResolved;
+        @Nullable
+        private volatile Method machineControllerMethod;
+        private volatile boolean factoryControllerMethodResolved;
+        @Nullable
+        private volatile Method factoryControllerMethod;
+
+        @Nullable
+        Object openSingleBlockControllerGui(ContainerSingleBlockController container) {
+            Method method = resolveMachineControllerMethod();
+            if (method == null) {
+                return null;
+            }
+            try {
+                return method.invoke(null, container);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
+        }
+
+        @Nullable
+        Object openSingleBlockFactoryControllerGui(ContainerSingleBlockFactoryController container) {
+            Method method = resolveFactoryControllerMethod();
+            if (method == null) {
+                return null;
+            }
+            try {
+                return method.invoke(null, container);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
+        }
+
+        @Nullable
+        Class<?> resolveBridgeClass() {
+            if (!bridgeClassResolved) {
+                synchronized (this) {
+                    if (!bridgeClassResolved) {
+                        bridgeClass = loadBridgeClass();
+                        bridgeClassResolved = true;
+                    }
+                }
+            }
+            return bridgeClass;
+        }
+
+        @Nullable
+        Method resolveMachineControllerMethod() {
+            if (!machineControllerMethodResolved) {
+                synchronized (this) {
+                    if (!machineControllerMethodResolved) {
+                        machineControllerMethod = loadMethod("createSingleBlockControllerGui", ContainerSingleBlockController.class);
+                        machineControllerMethodResolved = true;
+                    }
+                }
+            }
+            return machineControllerMethod;
+        }
+
+        @Nullable
+        Method resolveFactoryControllerMethod() {
+            if (!factoryControllerMethodResolved) {
+                synchronized (this) {
+                    if (!factoryControllerMethodResolved) {
+                        factoryControllerMethod = loadMethod("createSingleBlockFactoryControllerGui", ContainerSingleBlockFactoryController.class);
+                        factoryControllerMethodResolved = true;
+                    }
+                }
+            }
+            return factoryControllerMethod;
+        }
+
+        @Nullable
+        private Class<?> loadBridgeClass() {
+            try {
+                return Class.forName(BRIDGE_CLASS_NAME);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
+        }
+
+        @Nullable
+        private Method loadMethod(String name, Class<?> parameterType) {
+            Class<?> bridge = resolveBridgeClass();
+            if (bridge == null) {
+                return null;
+            }
+            try {
+                return bridge.getMethod(name, parameterType);
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                return null;
+            }
         }
     }
 }

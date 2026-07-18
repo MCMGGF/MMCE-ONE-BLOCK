@@ -1,10 +1,52 @@
-{
+﻿{
   "registryname": "mmceoneblock:starter_controller",
   "mmce_gui_ext": {
     "machineController": {
       "guiWidth": 240,
       "guiHeight": 213,
       "hideDefaultBackground": false,
+      "slotGroups": [
+        {
+          "id": "input",
+          "x": 8,
+          "y": 17,
+          "rows": 2,
+          "cols": 5,
+          "slotWidth": 18,
+          "slotHeight": 18,
+          "shiftTarget": "playerInventory",
+          "enabled": true
+        },
+        {
+          "id": "output",
+          "x": 8,
+          "y": 66,
+          "rows": 2,
+          "cols": 5,
+          "slotWidth": 18,
+          "slotHeight": 18,
+          "shiftTarget": "playerInventory",
+          "enabled": true
+        },
+        {
+          "id": "blueprint",
+          "x": 151,
+          "y": 8,
+          "rows": 1,
+          "cols": 1,
+          "slotWidth": 18,
+          "slotHeight": 18,
+          "shiftTarget": "playerInventory",
+          "enabled": true
+        }
+      ],
+      "playerInventory": {
+        "x": 8,
+        "y": 131,
+        "hotbarX": 8,
+        "hotbarY": 189,
+        "enabled": true
+      },
       "texts": [
         {
           "id": "smoke_title",

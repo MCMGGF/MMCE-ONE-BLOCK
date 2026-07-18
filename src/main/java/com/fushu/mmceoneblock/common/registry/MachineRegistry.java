@@ -1,11 +1,13 @@
 package com.fushu.mmceoneblock.common.registry;
 
 import com.fushu.mmceoneblock.common.block.BlockSingleBlockMachineController;
+import com.fushu.mmceoneblock.common.config.ControllerType;
 import com.fushu.mmceoneblock.common.config.MachineConfigLoader;
 import com.fushu.mmceoneblock.common.config.MachineDefinition;
 import com.fushu.mmceoneblock.common.config.SingleBlockMachineTileFactory;
 import com.fushu.mmceoneblock.common.item.ItemBlockSingleBlockMachineController;
 import com.fushu.mmceoneblock.common.tile.TileSingleBlockMachineController;
+import com.fushu.mmceoneblock.common.tile.TileSingleBlockFactoryController;
 import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
 import net.minecraft.block.Block;
 import net.minecraft.item.Item;
@@ -71,15 +73,6 @@ public final class MachineRegistry {
             ENTRIES.clear();
             return;
         }
-        if (tileFactory == null) {
-            tileFactory = new SingleBlockMachineTileFactory() {
-                @Override
-                public TileEntity create(MachineDefinition definition) {
-                    return new TileSingleBlockMachineController(null, definition.getId());
-                }
-            };
-        }
-
         for (MachineDefinition definition : enabledDefinitions) {
             String rawId = definition.getId();
             String id = normalizeId(rawId);
@@ -138,15 +131,33 @@ public final class MachineRegistry {
                 removed++;
                 continue;
             }
+            ControllerType controllerType = definition.getControllerType();
             if (machine.isFactoryOnly()) {
-                LOGGER.warn(
-                    "Skipping one-block machine '{}' because backing MMCE machine '{}' is factory-only. Source: {}",
+                if (controllerType == ControllerType.MACHINE) {
+                    LOGGER.error(
+                        "Skipping one-block machine '{}': controllerType=MACHINE but backing MMCE machine '{}' is factory-only. Source: {}",
+                        definition.getId(),
+                        definition.getMachine(),
+                        definition.getSourceFile()
+                    );
+                    iterator.remove();
+                    removed++;
+                } else {
+                    LOGGER.info(
+                        "One-block machine '{}' points to factory-only MMCE machine '{}'; using factory tile (controllerType={}). Source: {}",
+                        definition.getId(),
+                        definition.getMachine(),
+                        controllerType,
+                        definition.getSourceFile()
+                    );
+                }
+            } else if (controllerType == ControllerType.FACTORY) {
+                LOGGER.info(
+                    "One-block machine '{}' forces factory tile for non-factory-only MMCE machine '{}'. Source: {}",
                     definition.getId(),
                     definition.getMachine(),
                     definition.getSourceFile()
                 );
-                iterator.remove();
-                removed++;
             }
         }
         LOGGER.info(
@@ -216,12 +227,29 @@ public final class MachineRegistry {
         return new MachineEntry(definition, block, item);
     }
 
+    public static TileEntity createDefaultTile(MachineDefinition definition, @Nullable net.minecraft.block.state.IBlockState state) {
+        if (shouldUseFactoryTile(definition)) {
+            return new TileSingleBlockFactoryController(state, definition.getId());
+        }
+        return new TileSingleBlockMachineController(state, definition.getId());
+    }
+
+    public static boolean shouldUseFactoryTile(MachineDefinition definition) {
+        DynamicMachine machine = hellfirepvp.modularmachinery.common.machine.MachineRegistry
+            .getRegistry()
+            .getMachine(definition.getMachine());
+        boolean factoryOnly = machine != null && machine.isFactoryOnly();
+        return definition.shouldUseFactoryTile(factoryOnly);
+    }
+
     private static void registerTileEntity() {
         if (tileRegistered) {
             return;
         }
         GameRegistry.registerTileEntity(TileSingleBlockMachineController.class,
             new ResourceLocation(MODID, "single_block_machine_controller"));
+        GameRegistry.registerTileEntity(TileSingleBlockFactoryController.class,
+            new ResourceLocation(MODID, "single_block_factory_controller"));
         tileRegistered = true;
     }
 

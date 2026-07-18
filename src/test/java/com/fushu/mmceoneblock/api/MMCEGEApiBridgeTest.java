@@ -67,4 +67,35 @@ public final class MMCEGEApiBridgeTest {
         assertTrue(guiScreen.isAssignableFrom(gui));
         assertNotNull(gui.getConstructor(container));
     }
+
+    @Test
+    public void exposesSlotLayoutApiContracts() throws Exception {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+
+        Class<?> provider = loader.loadClass("com.fushu.mmceguiext.api.gui.SlotLayoutProvider");
+        assertNotNull(provider.getMethod("getSlotGroups"));
+        assertNotNull(provider.getMethod("getPlayerInventory"));
+
+        Class<?> slotGroup = loader.loadClass("com.fushu.mmceguiext.api.gui.SlotGroupDescriptor");
+        assertNotNull(slotGroup.getConstructor(
+            String.class, Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE,
+            Integer.class, Integer.class, String.class, Boolean.class
+        ));
+
+        Class<?> playerInv = loader.loadClass("com.fushu.mmceguiext.api.gui.PlayerInventoryDescriptor");
+        assertNotNull(playerInv.getConstructor(
+            Integer.TYPE, Integer.TYPE, Integer.TYPE, Integer.TYPE, Boolean.class
+        ));
+    }
+
+    @Test
+    public void exposesFactoryResizableGuiConstructor() throws Exception {
+        ClassLoader loader = Thread.currentThread().getContextClassLoader();
+        Class<?> gui = loader.loadClass("com.fushu.mmceguiext.client.gui.GuiFactoryControllerResizable");
+        Class<?> guiScreen = loader.loadClass("net.minecraft.client.gui.GuiScreen");
+        Class<?> container = loader.loadClass("hellfirepvp.modularmachinery.common.container.ContainerFactoryController");
+
+        assertTrue(guiScreen.isAssignableFrom(gui));
+        assertNotNull(gui.getConstructor(container));
+    }
 }

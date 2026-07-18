@@ -10,6 +10,7 @@ import hellfirepvp.modularmachinery.common.lib.ComponentTypesMM;
 import hellfirepvp.modularmachinery.common.machine.IOType;
 import hellfirepvp.modularmachinery.common.machine.MachineComponent;
 import hellfirepvp.modularmachinery.common.util.IEnergyHandlerAsync;
+import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.ResourceLocation;
 import net.minecraftforge.fluids.FluidTank;
 import net.minecraftforge.items.IItemHandlerModifiable;
@@ -91,6 +92,66 @@ public final class TileSingleBlockMachineControllerTest {
         assertFalse(groupIds.contains(Long.valueOf(-1L)));
     }
 
+    @Test
+    public void publishesFluidRuntimeValuesToCustomData() {
+        TileSingleBlockMachineController tile = new TestTile(fluidMachineDefinition());
+        FluidTank tank = null;
+        for (MachineComponent<?> component : tile.provideMachineComponents()) {
+            if (component.getContainerProvider() instanceof FluidTank) {
+                tank = (FluidTank) component.getContainerProvider();
+                break;
+            }
+        }
+
+        assertTrue("fluid component should expose a tank", tank != null);
+
+        NBTTagCompound customData = tile.getCustomDataTag();
+        assertEquals(0, customData.getInteger("oneblock.fluid.amount"));
+        assertEquals(1000, customData.getInteger("oneblock.fluid.capacity"));
+        assertEquals(0.0F, customData.getFloat("oneblock.fluid.ratio"), 0.0001F);
+        assertEquals("", customData.getString("oneblock.fluid.name"));
+        assertEquals("", customData.getString("oneblock.fluid.localizedName"));
+    }
+
+    @Test
+    public void fluidDefinitionDoesNotBuildEnergyComponent() {
+        TileSingleBlockMachineController tile = new TestTile(fluidMachineDefinition());
+
+        for (MachineComponent<?> component : tile.provideMachineComponents()) {
+            assertFalse(component.getContainerProvider() instanceof IEnergyHandlerAsync);
+        }
+    }
+
+    @Test
+    public void publishesGasEnergyAndThreadRuntimeValuesToCustomData() {
+        TestTile tile = new TestTile(machineDefinition());
+        IEnergyHandlerAsync energy = null;
+        for (MachineComponent<?> component : tile.provideMachineComponents()) {
+            if (component.getContainerProvider() instanceof IEnergyHandlerAsync) {
+                energy = (IEnergyHandlerAsync) component.getContainerProvider();
+                break;
+            }
+        }
+
+        assertTrue("energy component should be available", energy != null);
+        NBTTagCompound initial = tile.getCustomDataTag();
+        assertEquals(8000, initial.getInteger("oneblock.gas.capacity"));
+        assertEquals(0, initial.getInteger("oneblock.gas.amount"));
+        assertEquals(100000L, initial.getLong("oneblock.energy.capacity"));
+        assertEquals(0L, initial.getLong("oneblock.energy.amount"));
+        assertFalse(initial.getBoolean("oneblock.state.formed"));
+        assertFalse(initial.getBoolean("oneblock.state.working"));
+        assertEquals(0, initial.getInteger("oneblock.threads.active"));
+        assertEquals(1, initial.getInteger("oneblock.threads.max"));
+
+        energy.setCurrentEnergy(25000L);
+
+        NBTTagCompound updated = tile.getCustomDataTag();
+        assertEquals(25000L, updated.getLong("oneblock.energy.amount"));
+        assertEquals(0.25F, updated.getFloat("oneblock.energy.ratio"), 0.0001F);
+        assertEquals(1, tile.storageUpdateRequests);
+    }
+
     private static MachineDefinition machineDefinition() {
         List<MachineComponentDefinition> components = Arrays.asList(
             new MachineComponentDefinition("item_input", "items_in", true, "Items In", withInt("slots", 2)),
@@ -111,6 +172,23 @@ public final class TileSingleBlockMachineControllerTest {
         );
     }
 
+    private static MachineDefinition fluidMachineDefinition() {
+        List<MachineComponentDefinition> components = Arrays.asList(
+            new MachineComponentDefinition("item_input", "items_in", true, "Items In", withInt("slots", 2)),
+            new MachineComponentDefinition("fluid_input", "fluid_in", true, "Fluid In", withInt("capacity", 1000))
+        );
+        return new MachineDefinition(
+            "fluid_runtime_test",
+            new ResourceLocation("modularmachinery", "fluid_runtime_test"),
+            true,
+            "Fluid Runtime Test",
+            new MachineBlockDefinition("mmceoneblock:single_block_machine_controller", "mmceoneblock:blocks/fluid_runtime_test"),
+            components,
+            "mmceoneblock:fluid_runtime_test",
+            Paths.get("fluid-runtime-test.json")
+        );
+    }
+
     private static JsonObject withInt(String key, int value) {
         JsonObject object = new JsonObject();
         object.addProperty(key, value);
@@ -119,6 +197,7 @@ public final class TileSingleBlockMachineControllerTest {
 
     private static final class TestTile extends TileSingleBlockMachineController {
         private final MachineDefinition definition;
+        private int storageUpdateRequests;
 
         private TestTile(MachineDefinition definition) {
             super(null, definition.getId());
@@ -128,6 +207,11 @@ public final class TileSingleBlockMachineControllerTest {
         @Override
         public MachineDefinition getDefinition() {
             return this.definition;
+        }
+
+        @Override
+        public void markStorageForUpdate() {
+            this.storageUpdateRequests++;
         }
     }
 }

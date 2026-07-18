@@ -1,0 +1,42 @@
+{
+  "registryname": "mmceoneblock:factory_controller",
+  "mmce_gui_ext": {
+    "factoryController": {
+      "guiWidth": 280,
+      "guiHeight": 213,
+      "hideDefaultBackground": false,
+      "threadQueueMode": "tooltip",
+      "threadTooltip": true,
+      "slotGroups": [
+        {
+          "id": "blueprint",
+          "x": 255,
+          "y": 8,
+          "rows": 1,
+          "cols": 1,
+          "slotWidth": 18,
+          "slotHeight": 18,
+          "shiftTarget": "playerInventory",
+          "enabled": true
+        }
+      ],
+      "playerInventory": {
+        "x": 112,
+        "y": 131,
+        "hotbarX": 112,
+        "hotbarY": 189,
+        "enabled": true
+      },
+      "texts": [
+        {
+          "id": "factory_title",
+          "x": 112,
+          "y": 6,
+          "value": "One Block Factory",
+          "color": "FFFFFF",
+          "shadow": true
+        }
+      ]
+    }
+  }
+}
