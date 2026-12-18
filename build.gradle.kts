@@ -1,7 +1,7 @@
 plugins {
     id("java-library")
     id("maven-publish")
-    id("com.gtnewhorizons.retrofuturagradle") version "1.4.1"
+    id("com.gtnewhorizons.retrofuturagradle") version "1.4.9"
 }
 
 group = "com.fushu.mmce"
@@ -16,6 +16,11 @@ minecraft {
     username.set("Developer")
     injectedTags.put("VERSION", project.version.toString())
 }
+
+// Dev-only smoke/validation harnesses. Compiled and placed on the runClient/runServer
+// classpath, but deliberately kept out of the published jar.
+val devtools: SourceSet by sourceSets.creating
+val devtoolsTest: SourceSet by sourceSets.creating
 
 repositories {
     mavenCentral()
@@ -41,22 +46,23 @@ dependencies {
 
     implementation(rfg.deobf(modularMachineryCurse))
 
-    if (mmcegeLocalJar != null && mmcegeLocalJar.exists()) {
-        compileOnly(files(mmcegeLocalJar))
-        runtimeOnly(files(mmcegeLocalJar))
-        testCompileOnly(files(mmcegeLocalJar))
-        testRuntimeOnly(files(mmcegeLocalJar))
-    } else {
-        compileOnly(mmceGuiExtMaven)
-        runtimeOnly(mmceGuiExtMaven)
-        testCompileOnly(mmceGuiExtMaven)
-        testRuntimeOnly(mmceGuiExtMaven)
+    // The same artifact has to be visible to compilation, runtime and the test source
+    // set; declare it once instead of repeating four configuration names per library.
+    fun softDependency(notation: Any) {
+        compileOnly(notation)
+        runtimeOnly(notation)
+        testCompileOnly(notation)
+        testRuntimeOnly(notation)
     }
 
-    compileOnly(rfg.deobf("curse.maven:Mekanism-268560:2835175"))
-    runtimeOnly(rfg.deobf("curse.maven:Mekanism-268560:2835175"))
-    testCompileOnly(rfg.deobf("curse.maven:Mekanism-268560:2835175"))
-    testRuntimeOnly(rfg.deobf("curse.maven:Mekanism-268560:2835175"))
+    if (mmcegeLocalJar != null && mmcegeLocalJar.exists()) {
+        softDependency(files(mmcegeLocalJar))
+    } else {
+        softDependency(mmceGuiExtMaven)
+    }
+
+    softDependency(rfg.deobf("curse.maven:Mekanism-268560:2835175"))
+
     compileOnly("software.bernie.geckolib:geckolib-forge-1.12.2:3.0.31")
     testCompileOnly("software.bernie.geckolib:geckolib-forge-1.12.2:3.0.31")
     testRuntimeOnly("software.bernie.geckolib:geckolib-forge-1.12.2:3.0.31")
@@ -64,6 +70,18 @@ dependencies {
     testRuntimeOnly("CraftTweaker2:CraftTweaker2-MC1120-Main:1.12-4.1.20.715")
     testImplementation("junit:junit:4.13.2")
 }
+
+// RFG injects the patched Minecraft jar straight into the main/test source sets rather
+// than through a configuration we can extend, so the dev source sets borrow main's already
+// resolved classpath instead of trying to re-declare those dependencies.
+val mainSources = sourceSets.main.get()
+val testSources = sourceSets.test.get()
+
+devtools.compileClasspath += mainSources.compileClasspath + mainSources.output
+devtools.runtimeClasspath += mainSources.runtimeClasspath + mainSources.output
+
+devtoolsTest.compileClasspath += testSources.compileClasspath + mainSources.output + devtools.output
+devtoolsTest.runtimeClasspath += testSources.runtimeClasspath + mainSources.output + devtools.output
 
 tasks.processResources.configure {
     inputs.property("version", project.version)
@@ -78,22 +96,30 @@ tasks.processResources.configure {
     }
 }
 
-tasks.compileJava.configure {
+tasks.withType<JavaCompile>().configureEach {
     sourceCompatibility = "1.8"
     targetCompatibility = "1.8"
     options.encoding = "UTF-8"
 }
 
-tasks.compileTestJava.configure {
-    sourceCompatibility = "1.8"
-    targetCompatibility = "1.8"
-    options.encoding = "UTF-8"
+// Unit tests for the dev harnesses run as part of `check`, not as part of `test`.
+val devtoolsTestTask = tasks.register<Test>("devtoolsTest") {
+    description = "Runs unit tests for the dev-only validation harnesses."
+    group = "verification"
+    testClassesDirs = devtoolsTest.output.classesDirs
+    classpath = devtoolsTest.runtimeClasspath
+}
+
+tasks.check.configure {
+    dependsOn(devtoolsTestTask)
 }
 
 tasks.withType<JavaExec>().configureEach {
     if (name == "runClient" || name == "runServer") {
         maxHeapSize = "1536m"
         jvmArgs("-XX:TieredStopAtLevel=1", "-XX:CICompilerCount=2")
+        // Dev harnesses are only ever loaded in dev runs, never from the published jar.
+        classpath(devtools.output)
         if ((project.findProperty("mmceOneBlockDevValidation") as String?)?.toBoolean() == true) {
             systemProperty("mmceoneblock.devValidation", "true")
         }

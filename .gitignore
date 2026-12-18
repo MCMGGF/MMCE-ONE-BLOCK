@@ -1,4 +1,5 @@
 .gradle/
+.gradle-home/
 build/
 run/
 /resources/
@@ -8,3 +9,6 @@ logs/
 .idea/
 .vscode/
 out/
+.codex-ci-*/
+hs_err_pid*.log
+replay_pid*.log

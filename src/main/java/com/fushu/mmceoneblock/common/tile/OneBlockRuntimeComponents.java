@@ -28,15 +28,15 @@ final class OneBlockRuntimeComponents {
 
     Collection<MachineComponent<?>> build() {
         List<MachineComponent<?>> out = new ArrayList<MachineComponent<?>>();
-        for (OneBlockResourceState.ComponentRuntime runtime : resources.runtimes()) {
-            if (runtime instanceof OneBlockResourceState.ItemRuntime) {
-                out.add(new ItemMachineComponent((OneBlockResourceState.ItemRuntime) runtime));
-            } else if (runtime instanceof OneBlockResourceState.FluidRuntime) {
-                out.add(new FluidMachineComponent((OneBlockResourceState.FluidRuntime) runtime));
-            } else if (runtime instanceof OneBlockResourceState.GasRuntime) {
-                out.add(new GasMachineComponent((OneBlockResourceState.GasRuntime) runtime));
-            } else if (runtime instanceof OneBlockResourceState.EnergyRuntime) {
-                out.add(new EnergyMachineComponent((OneBlockResourceState.EnergyRuntime) runtime));
+        for (ComponentRuntime runtime : resources.runtimes()) {
+            if (runtime instanceof ItemRuntime) {
+                out.add(new ItemMachineComponent((ItemRuntime) runtime));
+            } else if (runtime instanceof FluidRuntime) {
+                out.add(new FluidMachineComponent((FluidRuntime) runtime));
+            } else if (runtime instanceof GasRuntime) {
+                out.add(new GasMachineComponent((GasRuntime) runtime));
+            } else if (runtime instanceof EnergyRuntime) {
+                out.add(new EnergyMachineComponent((EnergyRuntime) runtime));
             }
         }
         return out.isEmpty()
@@ -45,9 +45,9 @@ final class OneBlockRuntimeComponents {
     }
 
     private final class ItemMachineComponent extends MachineComponent.ItemBus {
-        private final OneBlockResourceState.ItemRuntime runtime;
+        private final ItemRuntime runtime;
 
-        private ItemMachineComponent(OneBlockResourceState.ItemRuntime runtime) {
+        private ItemMachineComponent(ItemRuntime runtime) {
             super(runtime.ioType);
             this.runtime = runtime;
         }
@@ -64,9 +64,9 @@ final class OneBlockRuntimeComponents {
     }
 
     private static final class FluidMachineComponent extends MachineComponent.FluidHatch {
-        private final OneBlockResourceState.FluidRuntime runtime;
+        private final FluidRuntime runtime;
 
-        private FluidMachineComponent(OneBlockResourceState.FluidRuntime runtime) {
+        private FluidMachineComponent(FluidRuntime runtime) {
             super(runtime.ioType);
             this.runtime = runtime;
         }
@@ -83,9 +83,9 @@ final class OneBlockRuntimeComponents {
     }
 
     private static final class GasMachineComponent extends MachineComponent<IExtendedGasHandler> {
-        private final OneBlockResourceState.GasRuntime runtime;
+        private final GasRuntime runtime;
 
-        private GasMachineComponent(OneBlockResourceState.GasRuntime runtime) {
+        private GasMachineComponent(GasRuntime runtime) {
             super(runtime.ioType);
             this.runtime = runtime;
         }
@@ -107,9 +107,9 @@ final class OneBlockRuntimeComponents {
     }
 
     private static final class EnergyMachineComponent extends MachineComponent.EnergyHatch {
-        private final OneBlockResourceState.EnergyRuntime runtime;
+        private final EnergyRuntime runtime;
 
-        private EnergyMachineComponent(OneBlockResourceState.EnergyRuntime runtime) {
+        private EnergyMachineComponent(EnergyRuntime runtime) {
             super(runtime.ioType);
             this.runtime = runtime;
         }

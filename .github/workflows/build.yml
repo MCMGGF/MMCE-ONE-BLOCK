@@ -263,6 +263,23 @@ jobs:
           grep -q '@Test' src/test/java/com/fushu/mmceoneblock/common/tile/TileSingleBlockMachineControllerRuntimeComponentTest.java
           grep -q '@Test' src/test/java/com/fushu/mmceoneblock/common/tile/TileSingleBlockFactoryControllerRuntimeTest.java
           grep -q '@Test' src/test/java/com/fushu/mmceoneblock/tile/TileSingleBlockMachineControllerTest.java
+          grep -q '@Test' src/devtoolsTest/java/com/fushu/mmceoneblock/common/validation/DevValidationRunnerTest.java
+
+      - name: Check dev harnesses stay out of the published jar
+        shell: bash
+        working-directory: mmce-one-block
+        run: |
+          # The validation harnesses live in the devtools source set so players never receive
+          # them. Only the reflective DevHooks loader belongs in the jar.
+          for forbidden in DevValidationRunner ClientGuiValidationRunner; do
+            if grep -rq "class $forbidden" src/main/java; then
+              echo "$forbidden must live in src/devtools, not src/main." >&2
+              exit 1
+            fi
+          done
+          test -f src/devtools/java/com/fushu/mmceoneblock/common/validation/DevValidationRunner.java
+          test -f src/devtools/java/com/fushu/mmceoneblock/client/ClientGuiValidationRunner.java
+          test -f src/main/java/com/fushu/mmceoneblock/common/validation/DevHooks.java
 
       - name: Build MMCE One Block
         shell: bash

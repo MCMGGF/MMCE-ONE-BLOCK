@@ -73,10 +73,12 @@ public final class TileSingleBlockFactoryControllerRuntimeTest {
             output.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
                 .getCompoundTag("energy_in").getLong("energy")
         );
-        assertTrue(output.hasKey("oneBlockFluid"));
-        assertFalse(output.hasKey("oneBlockGas"));
-        assertTrue(output.hasKey("oneBlockEnergy"));
-        assertEquals(600L, output.getLong("oneBlockEnergy"));
+        assertTrue(
+            output.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY).hasKey("fluid_out")
+        );
+        assertFalse(
+            output.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY).hasKey("gas_in")
+        );
     }
 
     private static MachineDefinition factoryDefinition(String factoryGuiStyle) {

@@ -10,6 +10,8 @@ The upstream MMCE code stays read-only. The extension surface this addon needs l
 - `examples/` - sample one-block machine JSON, client config templates, and the optional advanced mana pool sample
 - `src/main/java/` - Forge registration, config loading, controller block, tile, container, and GUI bridge
 - `src/test/` - parser, example drift, and MMCEGE API contract tests
+- `src/devtools/` - dev-only smoke/validation harnesses; compiled onto the `runClient`/`runServer` classpath and deliberately kept out of the published jar
+- `src/devtoolsTest/` - unit tests for those harnesses, run by the `devtoolsTest` task (wired into `check`)
 - `.github/workflows/` - CI that builds MMCEGE first, then validates this addon
 
 ## Recommended flow
@@ -80,7 +82,7 @@ External capabilities combine the configured components while preserving directi
 - output components allow extraction, draining, gas draw, or energy extraction only;
 - when both directions are configured, the combined capability is bidirectional through the matching independent components.
 
-New saves use `oneBlockComponents.<id>` and retain deleted/type-changed data under `oneBlockUnclaimedComponents`. Legacy `oneBlockFluid`, `oneBlockGas`, and `oneBlockEnergy` payloads are read into the first matching component and continue to be written alongside the structured payload for old-save and downgrade compatibility.
+Saves use `oneBlockComponents.<id>` and retain deleted/type-changed data under `oneBlockUnclaimedComponents`. Component data is keyed by id only; there is no positional or single-tank fallback format.
 
 Reserved but unsupported in `0.1.0`: `parallel_controller`, `upgrade_bus`, and physical `smart_interface`. Use factory thread limits, fixed configured capacities, and the backing MMCE machine's native virtual Smart Interface with MMCEGE `smartInterfaceEditors`.
 

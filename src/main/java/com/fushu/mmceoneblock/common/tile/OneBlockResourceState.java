@@ -2,17 +2,11 @@ package com.fushu.mmceoneblock.common.tile;
 
 import com.fushu.mmceoneblock.common.config.MachineComponentDefinition;
 import com.fushu.mmceoneblock.common.config.MachineDefinition;
-import github.kasuminova.mmce.common.util.MultiGasTank;
 import hellfirepvp.modularmachinery.common.machine.IOType;
 import hellfirepvp.modularmachinery.common.tiles.base.TileEntitySynchronized;
-import hellfirepvp.modularmachinery.common.util.IEnergyHandlerAsync;
 import hellfirepvp.modularmachinery.common.util.IOInventory;
-import mekanism.api.gas.GasStack;
 import net.minecraft.item.ItemStack;
 import net.minecraft.nbt.NBTTagCompound;
-import net.minecraft.nbt.NBTTagList;
-import net.minecraftforge.energy.IEnergyStorage;
-import net.minecraftforge.fluids.FluidStack;
 
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -23,13 +17,26 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
-final class OneBlockResourceState {
+/**
+ * Owns the live storage for every configured component of one one-block controller.
+ *
+ * <p>Responsibilities are limited to orchestration: planning inventory slots, creating one
+ * {@link ComponentRuntime} per declared component id, and moving data between those runtimes
+ * and NBT. The per-kind storage behaviour lives in the individual runtime classes.</p>
+ *
+ * <p>Every mutable field is guarded by this object's monitor, which is also handed to runtimes
+ * through {@link OneBlockComponentContext#stateLock()} so energy accounting and NBT reads
+ * cannot interleave.</p>
+ */
+final class OneBlockResourceState implements OneBlockComponentContext {
     private static final AtomicLong GROUP_IDS = new AtomicLong(1L);
 
     private final MachineComponentStorage.Host host;
+    /** Group ids are cached per component id so a rebuild keeps MMCE component identity stable. */
     private final Map<String, Long> componentGroupIds = new HashMap<String, Long>();
     private final LinkedHashMap<String, ComponentRuntime> runtimes =
         new LinkedHashMap<String, ComponentRuntime>();
+    /** Data whose component id no longer exists, or whose type changed; retained, never applied. */
     private NBTTagCompound unclaimedComponentData = new NBTTagCompound();
     @Nullable
     private volatile Runnable changeListener;
@@ -42,6 +49,33 @@ final class OneBlockResourceState {
         this.changeListener = listener;
     }
 
+    @Override
+    public Object stateLock() {
+        return this;
+    }
+
+    @Override
+    @Nullable
+    public IOInventory getInventory() {
+        return host.getInventory();
+    }
+
+    @Override
+    public void notifyContentsChanged() {
+        Runnable listener = changeListener;
+        if (listener != null) {
+            listener.run();
+        } else {
+            host.markStorageDirty();
+        }
+    }
+
+    /**
+     * Rebuilds all runtimes for {@code definition}, carrying contents across by component id.
+     *
+     * @param positionalFallback when true, item stacks are also copied slot-for-slot from the
+     *     previous inventory. Used when no id-keyed payload exists to restore from.
+     */
     synchronized void rebuild(MachineDefinition definition, boolean positionalFallback) {
         NBTTagCompound carried = mergeCompounds(unclaimedComponentData, writeCurrentComponentData());
         IOInventory previousInventory = host.getInventory();
@@ -61,12 +95,12 @@ final class OneBlockResourceState {
         unclaimedComponentData = compound.hasKey(MachineComponentStorage.UNCLAIMED_COMPONENTS_NBT_KEY)
             ? (NBTTagCompound) compound.getCompoundTag(MachineComponentStorage.UNCLAIMED_COMPONENTS_NBT_KEY).copy()
             : new NBTTagCompound();
+        // Unclaimed data is replayed first: a component that came back can reclaim its contents.
         loadComponentData(unclaimedComponentData, false);
         NBTTagCompound current = compound.hasKey(MachineComponentStorage.COMPONENTS_NBT_KEY)
             ? compound.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
             : new NBTTagCompound();
         loadComponentData(current, true);
-        migrateLegacyPayload(compound, current);
     }
 
     synchronized void writePayload(NBTTagCompound compound) {
@@ -79,7 +113,6 @@ final class OneBlockResourceState {
                 unclaimedComponentData.copy()
             );
         }
-        writeLegacyPayload(compound);
     }
 
     synchronized boolean isEmpty() {
@@ -140,14 +173,7 @@ final class OneBlockResourceState {
         return out;
     }
 
-    private void notifyContentsChanged() {
-        if (changeListener != null) {
-            changeListener.run();
-        } else {
-            host.markStorageDirty();
-        }
-    }
-
+    /** Assigns inventory slot indexes to item components; slot 0 is reserved for the blueprint. */
     private InventoryPlan buildInventoryPlan(MachineDefinition definition) {
         LinkedHashMap<String, int[]> slotsById = new LinkedHashMap<String, int[]>();
         int nextSlot = 1;
@@ -221,13 +247,13 @@ final class OneBlockResourceState {
             String kind = componentKind(component);
             long groupId = groupIdFor(id);
             if ("item".equals(kind)) {
-                runtimes.put(id, new ItemRuntime(component, groupId, plan.slotsById.get(id)));
+                runtimes.put(id, new ItemRuntime(this, component, groupId, plan.slotsById.get(id)));
             } else if ("fluid".equals(kind)) {
-                runtimes.put(id, new FluidRuntime(component, groupId));
+                runtimes.put(id, new FluidRuntime(this, component, groupId));
             } else if ("gas".equals(kind)) {
-                runtimes.put(id, new GasRuntime(component, groupId));
+                runtimes.put(id, new GasRuntime(this, component, groupId));
             } else if ("energy".equals(kind)) {
-                runtimes.put(id, new EnergyRuntime(component, groupId));
+                runtimes.put(id, new EnergyRuntime(this, component, groupId));
             }
         }
     }
@@ -250,6 +276,12 @@ final class OneBlockResourceState {
         return root;
     }
 
+    /**
+     * Applies stored component data to matching runtimes.
+     *
+     * @param preserveUnclaimed when true, entries with no matching runtime (or a changed type)
+     *     are parked in the unclaimed payload instead of being discarded.
+     */
     private void loadComponentData(NBTTagCompound root, boolean preserveUnclaimed) {
         if (root == null || root.isEmpty()) {
             return;
@@ -272,64 +304,6 @@ final class OneBlockResourceState {
         }
     }
 
-    private void migrateLegacyPayload(NBTTagCompound compound, NBTTagCompound current) {
-        FluidRuntime fluid = firstFluidRuntime();
-        if (compound.hasKey("oneBlockFluid") && fluid != null && !current.hasKey(fluid.id)) {
-            fluid.tank.readFromNBT(compound.getCompoundTag("oneBlockFluid"));
-            fluid.clampContents();
-        }
-        GasRuntime gas = firstGasRuntime();
-        if (compound.hasKey("oneBlockGas") && gas != null && !current.hasKey(gas.id)) {
-            gas.tank.readFromNBT(compound, "oneBlockGas");
-            gas.clampContents();
-        }
-        EnergyRuntime energy = firstEnergyRuntime();
-        if (compound.hasKey("oneBlockEnergy") && energy != null && !current.hasKey(energy.id)) {
-            energy.handler.loadCurrentEnergy(compound.getLong("oneBlockEnergy"));
-        }
-    }
-
-    private void writeLegacyPayload(NBTTagCompound compound) {
-        FluidRuntime fluid = firstFluidRuntime();
-        if (fluid == null) {
-            compound.removeTag("oneBlockFluid");
-        } else {
-            compound.setTag("oneBlockFluid", fluid.tank.writeToNBT(new NBTTagCompound()));
-        }
-
-        GasRuntime gas = firstGasRuntime();
-        if (gas == null) {
-            compound.removeTag("oneBlockGas");
-        } else {
-            gas.tank.writeToNBT(compound, "oneBlockGas");
-        }
-
-        EnergyRuntime energy = firstEnergyRuntime();
-        if (energy == null) {
-            compound.removeTag("oneBlockEnergy");
-        } else {
-            compound.setLong("oneBlockEnergy", energy.handler.getCurrentEnergy());
-        }
-    }
-
-    @Nullable
-    private FluidRuntime firstFluidRuntime() {
-        List<FluidRuntime> values = fluidRuntimes();
-        return values.isEmpty() ? null : values.get(0);
-    }
-
-    @Nullable
-    private GasRuntime firstGasRuntime() {
-        List<GasRuntime> values = gasRuntimes();
-        return values.isEmpty() ? null : values.get(0);
-    }
-
-    @Nullable
-    private EnergyRuntime firstEnergyRuntime() {
-        List<EnergyRuntime> values = energyRuntimes();
-        return values.isEmpty() ? null : values.get(0);
-    }
-
     private int[] collectItemSlots(IOType wanted) {
         List<Integer> out = new ArrayList<Integer>();
         for (ItemRuntime runtime : itemRuntimes()) {
@@ -346,6 +320,7 @@ final class OneBlockResourceState {
         return component != null && component.isEnabled() && kind.equals(componentKind(component));
     }
 
+    /** Resolves the storage kind, falling back to the {@code _input}/{@code _output} type suffix. */
     static String componentKind(MachineComponentDefinition component) {
         String configured = normalize(component.getKind());
         if (!configured.isEmpty()) {
@@ -396,13 +371,6 @@ final class OneBlockResourceState {
         return normalize(value).replace('\\', '/');
     }
 
-    private static int capacity(MachineComponentDefinition component, int fallback) {
-        long configured = component.getCapacity() == null
-            ? getLong(component.getRaw(), "capacity", fallback)
-            : component.getCapacity().longValue();
-        return (int) Math.max(1L, Math.min(Integer.MAX_VALUE, configured));
-    }
-
     private static int[] toIntArray(List<Integer> values) {
         int[] out = new int[values.size()];
         for (int i = 0; i < values.size(); i++) {
@@ -432,405 +400,7 @@ final class OneBlockResourceState {
         return merged;
     }
 
-    abstract class ComponentRuntime {
-        final String id;
-        final String kind;
-        final IOType ioType;
-        final long groupId;
-
-        ComponentRuntime(MachineComponentDefinition definition, long groupId) {
-            this.id = definition.getId();
-            this.kind = componentKind(definition);
-            this.ioType = componentIo(definition);
-            this.groupId = groupId;
-        }
-
-        abstract NBTTagCompound writeToTag();
-        @Nullable
-        abstract NBTTagCompound readFromTag(NBTTagCompound tag);
-        abstract ComponentSnapshot snapshot();
-
-        NBTTagCompound baseTag() {
-            NBTTagCompound tag = new NBTTagCompound();
-            tag.setString("type", kind);
-            tag.setString("io", ioType == IOType.OUTPUT ? "output" : "input");
-            return tag;
-        }
-    }
-
-    final class ItemRuntime extends ComponentRuntime {
-        final int[] slots;
-
-        ItemRuntime(MachineComponentDefinition definition, long groupId, @Nullable int[] slots) {
-            super(definition, groupId);
-            this.slots = slots == null ? new int[0] : slots.clone();
-        }
-
-        @Override
-        NBTTagCompound writeToTag() {
-            NBTTagCompound tag = baseTag();
-            NBTTagList items = new NBTTagList();
-            IOInventory inventory = host.getInventory();
-            for (int i = 0; i < slots.length; i++) {
-                ItemStack stack = inventory == null ? ItemStack.EMPTY : inventory.getStackInSlot(slots[i]);
-                if (!stack.isEmpty()) {
-                    NBTTagCompound item = new NBTTagCompound();
-                    item.setInteger("slot", i);
-                    stack.writeToNBT(item);
-                    items.appendTag(item);
-                }
-            }
-            tag.setTag("items", items);
-            return tag;
-        }
-
-        @Nullable
-        @Override
-        NBTTagCompound readFromTag(NBTTagCompound tag) {
-            IOInventory inventory = host.getInventory();
-            if (inventory == null) {
-                return tag;
-            }
-            for (int slot : slots) {
-                inventory.setStackInSlot(slot, ItemStack.EMPTY);
-            }
-            NBTTagList items = tag.getTagList("items", 10);
-            NBTTagList leftovers = new NBTTagList();
-            for (int i = 0; i < items.tagCount(); i++) {
-                NBTTagCompound itemTag = items.getCompoundTagAt(i);
-                int localSlot = itemTag.getInteger("slot");
-                if (localSlot < 0 || localSlot >= slots.length) {
-                    leftovers.appendTag(itemTag.copy());
-                } else {
-                    inventory.setStackInSlot(slots[localSlot], new ItemStack(itemTag));
-                }
-            }
-            if (leftovers.tagCount() <= 0) {
-                return null;
-            }
-            NBTTagCompound out = baseTag();
-            out.setTag("items", leftovers);
-            return out;
-        }
-
-        @Override
-        ComponentSnapshot snapshot() {
-            int occupied = 0;
-            long itemCount = 0L;
-            IOInventory inventory = host.getInventory();
-            for (int slot : slots) {
-                ItemStack stack = inventory == null ? ItemStack.EMPTY : inventory.getStackInSlot(slot);
-                if (!stack.isEmpty()) {
-                    occupied++;
-                    itemCount += stack.getCount();
-                }
-            }
-            return new ComponentSnapshot(
-                id, kind, ioType, itemCount, slots.length, "", "",
-                slots.length, occupied, itemCount
-            );
-        }
-    }
-
-    final class FluidRuntime extends ComponentRuntime {
-        final SyncingFluidTank tank;
-
-        FluidRuntime(MachineComponentDefinition definition, long groupId) {
-            super(definition, groupId);
-            tank = new SyncingFluidTank(
-                capacity(definition, 1000),
-                OneBlockResourceState.this::notifyContentsChanged
-            );
-        }
-
-        void clampContents() {
-            FluidStack fluid = tank.getFluid();
-            if (fluid != null && fluid.amount > tank.getCapacity()) {
-                FluidStack clamped = fluid.copy();
-                clamped.amount = tank.getCapacity();
-                tank.setFluid(clamped);
-            }
-        }
-
-        @Override
-        NBTTagCompound writeToTag() {
-            return tank.writeToNBT(baseTag());
-        }
-
-        @Nullable
-        @Override
-        NBTTagCompound readFromTag(NBTTagCompound tag) {
-            tank.readFromNBT(tag);
-            clampContents();
-            return null;
-        }
-
-        @Override
-        ComponentSnapshot snapshot() {
-            FluidStack fluid = tank.getFluid();
-            int amount = fluid == null ? 0 : Math.max(0, fluid.amount);
-            String name = fluid == null || fluid.getFluid() == null ? "" : fluid.getFluid().getName();
-            String localized = fluid == null || fluid.getFluid() == null ? "" : fluid.getLocalizedName();
-            return new ComponentSnapshot(
-                id, kind, ioType, amount, tank.getCapacity(), name, localized,
-                0, 0, 0L
-            );
-        }
-    }
-
-    final class GasRuntime extends ComponentRuntime {
-        final MultiGasTank tank;
-
-        GasRuntime(MachineComponentDefinition definition, long groupId) {
-            super(definition, groupId);
-            tank = new MultiGasTank(capacity(definition, 1000), 1);
-            tank.setOnSlotChanged(slot -> notifyContentsChanged());
-        }
-
-        void clampContents() {
-            GasStack gas = tank.getGasInSlot(0);
-            if (gas != null && gas.amount > tank.getCapacity()) {
-                GasStack clamped = gas.copy();
-                clamped.amount = tank.getCapacity();
-                tank.setGasInSlot(0, clamped);
-            }
-        }
-
-        @Override
-        NBTTagCompound writeToTag() {
-            NBTTagCompound tag = baseTag();
-            tank.writeToNBT(tag, "gas");
-            return tag;
-        }
-
-        @Nullable
-        @Override
-        NBTTagCompound readFromTag(NBTTagCompound tag) {
-            tank.readFromNBT(tag, "gas");
-            clampContents();
-            return null;
-        }
-
-        @Override
-        ComponentSnapshot snapshot() {
-            GasStack gas = tank.getGasInSlot(0);
-            int amount = gas == null ? 0 : Math.max(0, gas.amount);
-            String name = gas == null || gas.getGas() == null ? "" : gas.getGas().getName();
-            String localized = gas == null || gas.getGas() == null ? "" : gas.getGas().getLocalizedName();
-            return new ComponentSnapshot(
-                id, kind, ioType, amount, tank.getCapacity(), name, localized,
-                0, 0, 0L
-            );
-        }
-    }
-
-    final class EnergyRuntime extends ComponentRuntime {
-        final InternalEnergyHandler handler;
-
-        EnergyRuntime(MachineComponentDefinition definition, long groupId) {
-            super(definition, groupId);
-            long configured = definition.getCapacity() == null
-                ? getLong(definition.getRaw(), "capacity", 1000L)
-                : definition.getCapacity().longValue();
-            handler = new InternalEnergyHandler(Math.max(1L, configured));
-        }
-
-        @Override
-        NBTTagCompound writeToTag() {
-            NBTTagCompound tag = baseTag();
-            tag.setLong("energy", handler.getCurrentEnergy());
-            return tag;
-        }
-
-        @Nullable
-        @Override
-        NBTTagCompound readFromTag(NBTTagCompound tag) {
-            handler.loadCurrentEnergy(tag.getLong("energy"));
-            return null;
-        }
-
-        @Override
-        ComponentSnapshot snapshot() {
-            return new ComponentSnapshot(
-                id, kind, ioType, handler.getCurrentEnergy(), handler.getMaxEnergy(),
-                "", "", 0, 0, 0L
-            );
-        }
-    }
-
-    static final class ComponentSnapshot {
-        final String id;
-        final String kind;
-        final IOType ioType;
-        final long amount;
-        final long capacity;
-        final String name;
-        final String localizedName;
-        final int slots;
-        final int occupiedSlots;
-        final long itemCount;
-
-        ComponentSnapshot(String id,
-                          String kind,
-                          IOType ioType,
-                          long amount,
-                          long capacity,
-                          String name,
-                          String localizedName,
-                          int slots,
-                          int occupiedSlots,
-                          long itemCount) {
-            this.id = id;
-            this.kind = kind;
-            this.ioType = ioType;
-            this.amount = amount;
-            this.capacity = capacity;
-            this.name = name == null ? "" : name;
-            this.localizedName = localizedName == null ? "" : localizedName;
-            this.slots = slots;
-            this.occupiedSlots = occupiedSlots;
-            this.itemCount = itemCount;
-        }
-
-        float ratio() {
-            return capacity <= 0L
-                ? 0.0F
-                : Math.max(0.0F, Math.min(1.0F, amount / (float) capacity));
-        }
-    }
-
-    final class InternalEnergyHandler implements IEnergyHandlerAsync, IEnergyStorage {
-        private long energy;
-        private final long capacity;
-
-        InternalEnergyHandler(long capacity) {
-            this.capacity = Math.max(1L, capacity);
-        }
-
-        void loadCurrentEnergy(long energy) {
-            synchronized (OneBlockResourceState.this) {
-                this.energy = Math.max(0L, Math.min(capacity, energy));
-            }
-        }
-
-        @Override
-        public long getCurrentEnergy() {
-            synchronized (OneBlockResourceState.this) {
-                return energy;
-            }
-        }
-
-        @Override
-        public void setCurrentEnergy(long energy) {
-            boolean changed;
-            synchronized (OneBlockResourceState.this) {
-                long updated = Math.max(0L, Math.min(capacity, energy));
-                changed = this.energy != updated;
-                if (changed) {
-                    this.energy = updated;
-                }
-            }
-            if (changed) {
-                notifyContentsChanged();
-            }
-        }
-
-        @Override
-        public long getMaxEnergy() {
-            return capacity;
-        }
-
-        @Override
-        public boolean extractEnergy(long amount) {
-            boolean changed;
-            synchronized (OneBlockResourceState.this) {
-                if (amount < 0L || energy < amount) {
-                    return false;
-                }
-                energy -= amount;
-                changed = amount > 0L;
-            }
-            if (changed) {
-                notifyContentsChanged();
-            }
-            return true;
-        }
-
-        @Override
-        public boolean receiveEnergy(long amount) {
-            boolean changed;
-            synchronized (OneBlockResourceState.this) {
-                if (amount < 0L || capacity - energy < amount) {
-                    return false;
-                }
-                energy += amount;
-                changed = amount > 0L;
-            }
-            if (changed) {
-                notifyContentsChanged();
-            }
-            return true;
-        }
-
-        @Override
-        public int receiveEnergy(int maxReceive, boolean simulate) {
-            int accepted;
-            synchronized (OneBlockResourceState.this) {
-                accepted = (int) Math.min(
-                    Math.max(0, maxReceive),
-                    Math.min(Integer.MAX_VALUE, capacity - energy)
-                );
-                if (!simulate && accepted > 0) {
-                    energy += accepted;
-                }
-            }
-            if (!simulate && accepted > 0) {
-                notifyContentsChanged();
-            }
-            return accepted;
-        }
-
-        @Override
-        public int extractEnergy(int maxExtract, boolean simulate) {
-            int extracted;
-            synchronized (OneBlockResourceState.this) {
-                extracted = (int) Math.min(
-                    Math.max(0, maxExtract),
-                    Math.min(Integer.MAX_VALUE, energy)
-                );
-                if (!simulate && extracted > 0) {
-                    energy -= extracted;
-                }
-            }
-            if (!simulate && extracted > 0) {
-                notifyContentsChanged();
-            }
-            return extracted;
-        }
-
-        @Override
-        public int getEnergyStored() {
-            synchronized (OneBlockResourceState.this) {
-                return (int) Math.min(Integer.MAX_VALUE, energy);
-            }
-        }
-
-        @Override
-        public int getMaxEnergyStored() {
-            return (int) Math.min(Integer.MAX_VALUE, capacity);
-        }
-
-        @Override
-        public boolean canExtract() {
-            return true;
-        }
-
-        @Override
-        public boolean canReceive() {
-            return true;
-        }
-    }
-
+    /** Component id to inventory slot indexes, computed once per rebuild. */
     private static final class InventoryPlan {
         private final LinkedHashMap<String, int[]> slotsById;
 

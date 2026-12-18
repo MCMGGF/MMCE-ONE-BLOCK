@@ -60,8 +60,6 @@ public final class TileSingleBlockMachineControllerRuntimeComponentTest {
             payload.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
                 .getCompoundTag("water_in").getInteger("Amount")
         );
-        assertTrue(payload.hasKey("oneBlockFluid"));
-        assertEquals(400, payload.getCompoundTag("oneBlockFluid").getInteger("Amount"));
     }
 
     @Test
@@ -90,79 +88,28 @@ public final class TileSingleBlockMachineControllerRuntimeComponentTest {
     }
 
     @Test
-    public void legacyEnergyMigratesIntoFirstMatchingComponent() {
-        TestTile tile = new TestTile(definition("legacy", Arrays.asList(
+    public void payloadWithoutAComponentEntryLeavesThatComponentEmpty() {
+        TestTile tile = new TestTile(definition("partial", Arrays.asList(
             component("energy_input", "primary", 1000),
             component("energy_output", "secondary", 1000)
         )));
-        NBTTagCompound legacy = new NBTTagCompound();
-        legacy.setString("definitionId", "legacy");
-        legacy.setLong("oneBlockEnergy", 750L);
 
-        tile.readOneBlockPayload(legacy);
+        // Only "primary" is present on disk; "secondary" must come up empty rather than
+        // inheriting the other component's value.
+        NBTTagCompound primary = new NBTTagCompound();
+        primary.setString("type", "energy");
+        primary.setLong("energy", 750L);
+        NBTTagCompound components = new NBTTagCompound();
+        components.setTag("primary", primary);
+        NBTTagCompound payload = new NBTTagCompound();
+        payload.setString("definitionId", "partial");
+        payload.setTag(MachineComponentStorage.COMPONENTS_NBT_KEY, components);
+
+        tile.readOneBlockPayload(payload);
         List<IEnergyHandlerAsync> handlers = energies(tile.provideMachineComponents());
 
         assertEquals(750L, handlers.get(0).getCurrentEnergy());
         assertEquals(0L, handlers.get(1).getCurrentEnergy());
-        NBTTagCompound migrated = new NBTTagCompound();
-        tile.writeOneBlockPayload(migrated);
-        assertTrue(migrated.hasKey(MachineComponentStorage.COMPONENTS_NBT_KEY));
-        assertTrue(migrated.hasKey("oneBlockEnergy"));
-        assertEquals(750L, migrated.getLong("oneBlockEnergy"));
-        assertEquals(
-            750L,
-            migrated.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
-                .getCompoundTag("primary").getLong("energy")
-        );
-    }
-
-    @Test
-    @Ignore("Requires the live Forge fluid registry; covered by server smoke")
-    public void legacyFluidMigratesIntoFirstMatchingComponent() {
-        TestTile tile = new TestTile(definition("legacy_fluid", Arrays.asList(
-            component("fluid_input", "primary", 1000),
-            component("fluid_output", "secondary", 1000)
-        )));
-        NBTTagCompound legacy = new NBTTagCompound();
-        legacy.setString("definitionId", "legacy_fluid");
-        FluidTank tank = new FluidTank(1000);
-        tank.fill(new FluidStack(FluidRegistry.WATER, 400), true);
-        legacy.setTag("oneBlockFluid", tank.writeToNBT(new NBTTagCompound()));
-
-        tile.readOneBlockPayload(legacy);
-        List<FluidTank> tanks = fluidTanks(tile.provideMachineComponents());
-
-        assertEquals(400, tanks.get(0).getFluidAmount());
-        assertEquals(0, tanks.get(1).getFluidAmount());
-        NBTTagCompound migrated = new NBTTagCompound();
-        tile.writeOneBlockPayload(migrated);
-        assertTrue(migrated.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY).hasKey("primary"));
-        assertTrue(migrated.hasKey("oneBlockFluid"));
-        assertEquals(400, migrated.getCompoundTag("oneBlockFluid").getInteger("Amount"));
-    }
-
-    @Test
-    @Ignore("Requires the live Mekanism gas registry; covered by server smoke")
-    public void legacyGasMigratesIntoFirstMatchingComponent() {
-        TestTile tile = new TestTile(definition("legacy_gas", Arrays.asList(
-            component("gas_input", "primary", 1000),
-            component("gas_output", "secondary", 1000)
-        )));
-        NBTTagCompound legacy = new NBTTagCompound();
-        legacy.setString("definitionId", "legacy_gas");
-        MultiGasTank tank = new MultiGasTank(1000, 1);
-        tank.setGasInSlot(0, new GasStack(sampleGas(), 350));
-        tank.writeToNBT(legacy, "oneBlockGas");
-
-        tile.readOneBlockPayload(legacy);
-        List<MultiGasTank> tanks = gasTanks(tile.provideMachineComponents());
-
-        assertEquals(350, gasAmount(tanks.get(0)));
-        assertEquals(0, gasAmount(tanks.get(1)));
-        NBTTagCompound migrated = new NBTTagCompound();
-        tile.writeOneBlockPayload(migrated);
-        assertTrue(migrated.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY).hasKey("primary"));
-        assertTrue(migrated.hasKey("oneBlockGas"));
     }
 
     @Test

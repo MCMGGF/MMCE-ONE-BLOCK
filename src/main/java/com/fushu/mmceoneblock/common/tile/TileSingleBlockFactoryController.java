@@ -1,14 +1,10 @@
 package com.fushu.mmceoneblock.common.tile;
 
-import com.fushu.mmceguiext.api.gui.IMachineGuiStyleProvider;
-import com.fushu.mmceguiext.api.machine.IMultiMachineComponentProvider;
 import com.fushu.mmceoneblock.common.config.MachineDefinition;
-import com.fushu.mmceoneblock.common.registry.MachineRegistry;
 import hellfirepvp.modularmachinery.common.block.BlockController;
 import hellfirepvp.modularmachinery.common.crafting.ActiveMachineRecipe;
 import hellfirepvp.modularmachinery.common.crafting.helper.RecipeCraftingContext;
 import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
-import hellfirepvp.modularmachinery.common.machine.MachineComponent;
 import hellfirepvp.modularmachinery.common.machine.RecipeThread;
 import hellfirepvp.modularmachinery.common.tiles.TileFactoryController;
 import hellfirepvp.modularmachinery.common.util.IOInventory;
@@ -23,15 +19,20 @@ import net.minecraftforge.fml.common.Optional;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Collection;
 
+/**
+ * The factory one-block controller tile.
+ *
+ * <p>Same shared behaviour as the normal controller via {@link OneBlockControllerTile}, but keeps
+ * MMCE's factory machinery: recipe threads, core threads, factory NBT and factory GUI dispatch.
+ * Thread capacity comes from the backing MMCE machine rather than being fixed at one.</p>
+ */
 @Optional.InterfaceList({
     @Optional.Interface(modid = "mekanism", iface = "mekanism.api.gas.IGasHandler"),
     @Optional.Interface(modid = "mekanism", iface = "mekanism.api.gas.ITubeConnection")
 })
 public class TileSingleBlockFactoryController extends TileFactoryController
-    implements MachineComponentStorage.Host, IMultiMachineComponentProvider,
-    IMachineGuiStyleProvider, IGasHandler, ITubeConnection {
+    implements OneBlockControllerTile, IGasHandler, ITubeConnection {
 
     private final OneBlockControllerRuntime runtime;
 
@@ -49,20 +50,8 @@ public class TileSingleBlockFactoryController extends TileFactoryController
     }
 
     @Override
-    public void setDefinitionId(@Nullable String definitionId) {
-        runtime.setDefinitionId(definitionId);
-    }
-
-    @Override
-    public String getDefinitionId() {
-        return runtime.getDefinitionId(world, pos);
-    }
-
-    @Nullable
-    @Override
-    public MachineDefinition getDefinition() {
-        String id = getDefinitionId();
-        return id.isEmpty() ? null : MachineRegistry.getDefinition(id);
+    public OneBlockControllerRuntime oneBlockRuntime() {
+        return runtime;
     }
 
     @Override
@@ -79,18 +68,10 @@ public class TileSingleBlockFactoryController extends TileFactoryController
         checkRotation();
 
         MachineDefinition definition = getDefinition();
-        if (definition == null) {
-            resetMachine(true);
-            return true;
-        }
-
-        DynamicMachine machine = runtime.resolveBackingMachine(definition, "factory");
-        if (machine == null) {
-            resetMachine(true);
-            return true;
-        }
-
-        if (machine.isRequiresBlueprint() && !machine.equals(getBlueprintMachine())) {
+        DynamicMachine machine = definition == null
+            ? null
+            : runtime.resolveBackingMachine(definition, "factory");
+        if (machine == null || (machine.isRequiresBlueprint() && !machine.equals(getBlueprintMachine()))) {
             resetMachine(true);
             return true;
         }
@@ -126,36 +107,12 @@ public class TileSingleBlockFactoryController extends TileFactoryController
         return super.createContext(activeRecipe);
     }
 
-    @Nonnull
-    @Override
-    public Collection<MachineComponent<?>> provideMachineComponents() {
-        return runtime.provideMachineComponents();
-    }
-
-    @Nullable
-    @Override
-    public MachineComponent<?> provideComponent() {
-        return null;
-    }
-
-    public int getItemInputSlotCount() {
-        return runtime.getItemInputSlotCount();
-    }
-
-    public boolean isItemInputInventorySlot(int slot) {
-        return runtime.isItemInputInventorySlot(slot);
-    }
-
-    @Override
-    public long getUniqueGroupID() {
-        return runtime.getGroupId();
-    }
-
-    @Override
-    public long getMachineComponentGroupId() {
-        return runtime.getGroupId();
-    }
-
+    /**
+     * Thread limit from the backing MMCE machine plus any upgrades.
+     *
+     * <p>Falls back to MMCE's own answer while the definition or machine is unresolved, and to
+     * zero when the structure is not formed, so an unresolved controller cannot run recipes.</p>
+     */
     @Override
     public int getMaxThreads() {
         MachineDefinition definition = getDefinition();
@@ -170,13 +127,15 @@ public class TileSingleBlockFactoryController extends TileFactoryController
         return Math.max(0, machine.getMaxThreads() + getExtraThreadCount());
     }
 
+    @Nullable
+    @Override
+    public ResourceLocation getMachineControllerGuiStyle() {
+        return runtime.resolveFactoryGuiStyle(getDefinition());
+    }
+
     @Override
     public void readCustomNBT(NBTTagCompound compound) {
         super.readCustomNBT(compound);
-        runtime.readPayload(compound);
-    }
-
-    void readOneBlockPayload(NBTTagCompound compound) {
         runtime.readPayload(compound);
     }
 
@@ -186,13 +145,9 @@ public class TileSingleBlockFactoryController extends TileFactoryController
         runtime.writePayload(compound);
     }
 
-    void writeOneBlockPayload(NBTTagCompound compound) {
-        runtime.writePayload(compound);
-    }
-
     @Override
     public boolean hasCapability(@Nonnull Capability<?> capability, @Nullable EnumFacing facing) {
-        if (runtime.isManagedCapability(capability)) {
+        if (isManagedOneBlockCapability(capability)) {
             return runtime.hasCapability(capability, facing);
         }
         return super.hasCapability(capability, facing);
@@ -201,7 +156,7 @@ public class TileSingleBlockFactoryController extends TileFactoryController
     @Nullable
     @Override
     public <T> T getCapability(@Nonnull Capability<T> capability, @Nullable EnumFacing facing) {
-        if (runtime.isManagedCapability(capability)) {
+        if (isManagedOneBlockCapability(capability)) {
             return runtime.getCapability(capability, facing);
         }
         return super.getCapability(capability, facing);
@@ -244,10 +199,16 @@ public class TileSingleBlockFactoryController extends TileFactoryController
         return runtime.getTankInfo();
     }
 
-    @Nullable
     @Override
-    public ResourceLocation getMachineControllerGuiStyle() {
-        return runtime.resolveFactoryGuiStyle(getDefinition());
+    public void invalidate() {
+        runtime.clearTransientComponentCache();
+        super.invalidate();
+    }
+
+    @Override
+    public void onChunkUnload() {
+        runtime.clearTransientComponentCache();
+        super.onChunkUnload();
     }
 
     @Override
@@ -291,11 +252,6 @@ public class TileSingleBlockFactoryController extends TileFactoryController
     }
 
     @Override
-    public void clearTransientComponentCache() {
-        runtime.clearTransientComponentCache();
-    }
-
-    @Override
     public NBTTagCompound getCustomDataTag() {
         return customData;
     }
@@ -303,18 +259,6 @@ public class TileSingleBlockFactoryController extends TileFactoryController
     @Override
     public void setCustomDataTag(NBTTagCompound tag) {
         customData = tag;
-    }
-
-    @Override
-    public void invalidate() {
-        runtime.clearTransientComponentCache();
-        super.invalidate();
-    }
-
-    @Override
-    public void onChunkUnload() {
-        runtime.clearTransientComponentCache();
-        super.onChunkUnload();
     }
 
     @Override

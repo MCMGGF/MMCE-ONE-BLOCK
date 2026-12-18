@@ -19,18 +19,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
-import static org.junit.Assert.assertTrue;
 
 public final class TileSingleBlockMachineControllerPayloadTest {
     @Test
     public void oneBlockPayloadRoundTripsDefinitionAndEnergyWithoutParentBootstrap() {
         TestTile tile = new TestTile(machineDefinition(1000L));
 
-        NBTTagCompound input = new NBTTagCompound();
-        input.setString("definitionId", "runtime_test");
-        input.setLong("oneBlockEnergy", 750L);
-
-        tile.readOneBlockPayload(input);
+        tile.readOneBlockPayload(energyPayload("runtime_test", "energy", 750L));
 
         assertEquals("runtime_test", tile.getDefinitionId());
         assertEquals(750L, energy(tile).getCurrentEnergy());
@@ -44,21 +39,13 @@ public final class TileSingleBlockMachineControllerPayloadTest {
             output.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
                 .getCompoundTag("energy").getLong("energy")
         );
-        assertTrue(output.hasKey("oneBlockEnergy"));
-        assertEquals(750L, output.getLong("oneBlockEnergy"));
-        assertFalse(output.hasKey("oneBlockFluid"));
-        assertFalse(output.hasKey("oneBlockGas"));
     }
 
     @Test
     public void oneBlockPayloadClampsEnergyToConfiguredCapacity() {
         TestTile tile = new TestTile(machineDefinition(1000L));
 
-        NBTTagCompound input = new NBTTagCompound();
-        input.setString("definitionId", "runtime_test");
-        input.setLong("oneBlockEnergy", 5000L);
-
-        tile.readOneBlockPayload(input);
+        tile.readOneBlockPayload(energyPayload("runtime_test", "energy", 5000L));
 
         assertEquals(1000L, energy(tile).getCurrentEnergy());
     }
@@ -77,8 +64,6 @@ public final class TileSingleBlockMachineControllerPayloadTest {
             payload.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
                 .getCompoundTag("energy").getLong("energy")
         );
-        assertEquals(640L, payload.getLong("oneBlockEnergy"));
-
         TestTile restored = new TestTile(machineDefinition(1000L));
         restored.clearTransientComponentCache();
         restored.readOneBlockPayload(payload);
@@ -91,7 +76,7 @@ public final class TileSingleBlockMachineControllerPayloadTest {
     }
 
     @Test
-    public void concurrentEnergyUpdatesKeepModernAndLegacyPayloadsConsistent() throws Exception {
+    public void concurrentEnergyUpdatesNeverSerializeATornValue() throws Exception {
         final TestTile tile = new TestTile(machineDefinition(1000L));
         final IEnergyHandlerAsync handler = energy(tile);
         final CountDownLatch start = new CountDownLatch(1);
@@ -108,13 +93,14 @@ public final class TileSingleBlockMachineControllerPayloadTest {
             for (int i = 0; i < 500 && failure.get() == null; i++) {
                 NBTTagCompound payload = new NBTTagCompound();
                 tile.writeOneBlockPayload(payload);
-                long modern = payload.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
+                long serialized = payload.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY)
                     .getCompoundTag("energy").getLong("energy");
-                long legacy = payload.getLong("oneBlockEnergy");
-                if (modern != legacy) {
+                // The writer holds the state lock, so it can only ever observe a value the
+                // updater actually set: within capacity and never a partially applied write.
+                if (serialized < 0L || serialized > 1000L) {
                     failure.compareAndSet(
                         null,
-                        new AssertionError("modern=" + modern + ", legacy=" + legacy)
+                        new AssertionError("serialized energy out of range: " + serialized)
                     );
                 }
             }
@@ -129,6 +115,21 @@ public final class TileSingleBlockMachineControllerPayloadTest {
         assertFalse("energy updater did not finish", updater.isAlive());
         assertFalse("energy serializer did not finish", serializer.isAlive());
         assertNull(failure.get());
+    }
+
+    /** Builds a payload in the current on-disk format: one energy entry under the components tag. */
+    private static NBTTagCompound energyPayload(String definitionId, String componentId, long energy) {
+        NBTTagCompound component = new NBTTagCompound();
+        component.setString("type", "energy");
+        component.setLong("energy", energy);
+
+        NBTTagCompound components = new NBTTagCompound();
+        components.setTag(componentId, component);
+
+        NBTTagCompound payload = new NBTTagCompound();
+        payload.setString("definitionId", definitionId);
+        payload.setTag(MachineComponentStorage.COMPONENTS_NBT_KEY, components);
+        return payload;
     }
 
     private static void await(CountDownLatch start, AtomicReference<Throwable> failure) {

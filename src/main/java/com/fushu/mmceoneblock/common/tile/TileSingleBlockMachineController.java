@@ -1,14 +1,10 @@
 package com.fushu.mmceoneblock.common.tile;
 
-import com.fushu.mmceguiext.api.gui.IMachineGuiStyleProvider;
-import com.fushu.mmceguiext.api.machine.IMultiMachineComponentProvider;
 import com.fushu.mmceoneblock.common.config.MachineDefinition;
-import com.fushu.mmceoneblock.common.registry.MachineRegistry;
 import hellfirepvp.modularmachinery.common.block.BlockController;
 import hellfirepvp.modularmachinery.common.crafting.ActiveMachineRecipe;
 import hellfirepvp.modularmachinery.common.crafting.helper.RecipeCraftingContext;
 import hellfirepvp.modularmachinery.common.machine.DynamicMachine;
-import hellfirepvp.modularmachinery.common.machine.MachineComponent;
 import hellfirepvp.modularmachinery.common.machine.RecipeThread;
 import hellfirepvp.modularmachinery.common.machine.TaggedPositionBlockArray;
 import hellfirepvp.modularmachinery.common.tiles.TileMachineController;
@@ -19,21 +15,25 @@ import net.minecraft.block.state.IBlockState;
 import net.minecraft.nbt.NBTTagCompound;
 import net.minecraft.util.EnumFacing;
 import net.minecraft.util.ResourceLocation;
-import net.minecraft.util.math.BlockPos;
 import net.minecraftforge.common.capabilities.Capability;
 import net.minecraftforge.fml.common.Optional;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Collection;
 
+/**
+ * The normal (non-factory) one-block controller tile.
+ *
+ * <p>Shared one-block behaviour comes from {@link OneBlockControllerTile}; what remains here is
+ * structure checking against a synthetic single-block pattern, single-thread accounting, and the
+ * overrides that touch MMCE's inherited protected fields.</p>
+ */
 @Optional.InterfaceList({
     @Optional.Interface(modid = "mekanism", iface = "mekanism.api.gas.IGasHandler"),
     @Optional.Interface(modid = "mekanism", iface = "mekanism.api.gas.ITubeConnection")
 })
 public class TileSingleBlockMachineController extends TileMachineController
-    implements MachineComponentStorage.Host, IMultiMachineComponentProvider,
-    IMachineGuiStyleProvider, IGasHandler, ITubeConnection {
+    implements OneBlockControllerTile, IGasHandler, ITubeConnection {
 
     private final OneBlockControllerRuntime runtime;
 
@@ -50,23 +50,9 @@ public class TileSingleBlockMachineController extends TileMachineController
         }
     }
 
-    public void setDefinitionId(@Nullable String definitionId) {
-        runtime.setDefinitionId(definitionId);
-    }
-
-    public String getDefinitionId() {
-        return runtime.getDefinitionId(world, pos);
-    }
-
-    @Nullable
-    public MachineDefinition resolveDefinitionFromBlock() {
-        return runtime.resolveDefinitionFromBlock(world, pos);
-    }
-
-    @Nullable
-    public MachineDefinition getDefinition() {
-        String id = getDefinitionId();
-        return id.isEmpty() ? null : MachineRegistry.getDefinition(id);
+    @Override
+    public OneBlockControllerRuntime oneBlockRuntime() {
+        return runtime;
     }
 
     @Override
@@ -92,18 +78,10 @@ public class TileSingleBlockMachineController extends TileMachineController
         checkRotation();
 
         MachineDefinition definition = getDefinition();
-        if (definition == null) {
-            resetMachine(true);
-            return true;
-        }
-
-        DynamicMachine machine = runtime.resolveBackingMachine(definition, "machine");
-        if (machine == null) {
-            resetMachine(true);
-            return true;
-        }
-
-        if (machine.isRequiresBlueprint() && !machine.equals(getBlueprintMachine())) {
+        DynamicMachine machine = definition == null
+            ? null
+            : runtime.resolveBackingMachine(definition, "machine");
+        if (machine == null || (machine.isRequiresBlueprint() && !machine.equals(getBlueprintMachine()))) {
             resetMachine(true);
             return true;
         }
@@ -128,6 +106,7 @@ public class TileSingleBlockMachineController extends TileMachineController
         return true;
     }
 
+    /** A one-block pattern: the controller position alone, so the structure is always "complete". */
     public TaggedPositionBlockArray createSyntheticPattern() {
         return runtime.createSyntheticPattern(world, pos);
     }
@@ -143,49 +122,15 @@ public class TileSingleBlockMachineController extends TileMachineController
         return super.createContext(activeRecipe);
     }
 
-    @Nonnull
-    @Override
-    public Collection<MachineComponent<?>> provideMachineComponents() {
-        return runtime.provideMachineComponents();
-    }
-
-    @Nullable
-    @Override
-    public MachineComponent<?> provideComponent() {
-        return null;
-    }
-
-    @Override
-    public long getUniqueGroupID() {
-        return runtime.getGroupId();
-    }
-
-    @Override
-    public long getMachineComponentGroupId() {
-        return runtime.getGroupId();
-    }
-
     @Nullable
     @Override
     public ResourceLocation getMachineControllerGuiStyle() {
         return runtime.resolveGuiStyle(getDefinition());
     }
 
-    public int getItemInputSlotCount() {
-        return runtime.getItemInputSlotCount();
-    }
-
-    public boolean isItemInputInventorySlot(int slot) {
-        return runtime.isItemInputInventorySlot(slot);
-    }
-
     @Override
     public void readCustomNBT(NBTTagCompound compound) {
         super.readCustomNBT(compound);
-        runtime.readPayload(compound);
-    }
-
-    void readOneBlockPayload(NBTTagCompound compound) {
         runtime.readPayload(compound);
     }
 
@@ -195,13 +140,9 @@ public class TileSingleBlockMachineController extends TileMachineController
         runtime.writePayload(compound);
     }
 
-    void writeOneBlockPayload(NBTTagCompound compound) {
-        runtime.writePayload(compound);
-    }
-
     @Override
     public boolean hasCapability(@Nonnull Capability<?> capability, @Nullable EnumFacing facing) {
-        if (runtime.isManagedCapability(capability)) {
+        if (isManagedOneBlockCapability(capability)) {
             return runtime.hasCapability(capability, facing);
         }
         return super.hasCapability(capability, facing);
@@ -210,7 +151,7 @@ public class TileSingleBlockMachineController extends TileMachineController
     @Nullable
     @Override
     public <T> T getCapability(@Nonnull Capability<T> capability, @Nullable EnumFacing facing) {
-        if (runtime.isManagedCapability(capability)) {
+        if (isManagedOneBlockCapability(capability)) {
             return runtime.getCapability(capability, facing);
         }
         return super.getCapability(capability, facing);
@@ -301,6 +242,7 @@ public class TileSingleBlockMachineController extends TileMachineController
         return active;
     }
 
+    /** Normal controllers run a single recipe at a time. */
     @Override
     public int getRuntimeThreadCapacity() {
         return getDefinition() == null ? 0 : 1;
@@ -309,11 +251,6 @@ public class TileSingleBlockMachineController extends TileMachineController
     @Override
     public void markDirty() {
         super.markDirty();
-    }
-
-    @Override
-    public void clearTransientComponentCache() {
-        runtime.clearTransientComponentCache();
     }
 
     @Override

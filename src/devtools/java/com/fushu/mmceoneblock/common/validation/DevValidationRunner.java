@@ -414,19 +414,14 @@ public final class DevValidationRunner {
                                            NBTTagCompound payload) {
         long runtimeEnergy = energy == null ? -1L : energy.getCurrentEnergy();
         long componentEnergy = componentEnergy(payload);
-        long legacyEnergy = payload.hasKey("oneBlockEnergy")
-            ? payload.getLong("oneBlockEnergy")
-            : -1L;
         logEnergySnapshot(phase, energy, payload);
         if (this.state.energySeeded
             && (runtimeEnergy != this.state.expectedEnergy
-                || componentEnergy != this.state.expectedEnergy
-                || legacyEnergy != this.state.expectedEnergy)) {
+                || componentEnergy != this.state.expectedEnergy)) {
             fail(
                 "energy_snapshot_mismatch_" + phase
                     + ":runtime=" + runtimeEnergy
                     + ",componentNbt=" + componentEnergy
-                    + ",legacyNbt=" + legacyEnergy
             );
             return false;
         }
@@ -437,11 +432,10 @@ public final class DevValidationRunner {
                                    IEnergyHandlerAsync energy,
                                    NBTTagCompound payload) {
         MMCEOneBlock.log.info(
-            "[MMCE One Block DevValidation] energy snapshot phase={} runtime={} componentNbt={} legacyNbt={}",
+            "[MMCE One Block DevValidation] energy snapshot phase={} runtime={} componentNbt={}",
             phase,
             energy == null ? -1L : energy.getCurrentEnergy(),
-            componentEnergy(payload),
-            payload.hasKey("oneBlockEnergy") ? payload.getLong("oneBlockEnergy") : -1L
+            componentEnergy(payload)
         );
     }
 

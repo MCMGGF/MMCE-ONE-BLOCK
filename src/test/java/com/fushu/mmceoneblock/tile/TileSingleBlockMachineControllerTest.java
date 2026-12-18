@@ -170,11 +170,12 @@ public final class TileSingleBlockMachineControllerTest {
 
         NBTTagCompound payload = new NBTTagCompound();
         tile.writeCustomNBT(payload);
+        NBTTagCompound components = payload.getCompoundTag(MachineComponentStorage.COMPONENTS_NBT_KEY);
         assertTrue(payload.hasKey(MachineComponentStorage.COMPONENTS_NBT_KEY));
-        assertTrue(payload.hasKey("oneBlockFluid"));
-        assertTrue(payload.hasKey("oneBlockGas"));
-        assertTrue(payload.hasKey("oneBlockEnergy"));
-        assertEquals(25000L, payload.getLong("oneBlockEnergy"));
+        assertTrue(components.hasKey("fluid_in"));
+        assertTrue(components.hasKey("gas_in"));
+        assertTrue(components.hasKey("energy_in"));
+        assertEquals(25000L, components.getCompoundTag("energy_in").getLong("energy"));
     }
 
     private static MachineDefinition machineDefinition() {

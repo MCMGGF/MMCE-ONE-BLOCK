@@ -69,8 +69,8 @@ final class OneBlockStateSynchronizer {
         Aggregate fluid = new Aggregate();
         Aggregate gas = new Aggregate();
         Aggregate energy = new Aggregate();
-        List<OneBlockResourceState.ComponentSnapshot> snapshots = storage.snapshots();
-        for (OneBlockResourceState.ComponentSnapshot snapshot : snapshots) {
+        List<ComponentSnapshot> snapshots = storage.snapshots();
+        for (ComponentSnapshot snapshot : snapshots) {
             String prefix = "oneblock.component." + snapshot.id + ".";
             tag.setLong(prefix + "amount", snapshot.amount);
             tag.setLong(prefix + "capacity", snapshot.capacity);
@@ -119,10 +119,10 @@ final class OneBlockStateSynchronizer {
     }
 
     private static long runtimeFingerprint(
-        List<OneBlockResourceState.ComponentSnapshot> snapshots
+        List<ComponentSnapshot> snapshots
     ) {
         long result = 17L;
-        for (OneBlockResourceState.ComponentSnapshot snapshot : snapshots) {
+        for (ComponentSnapshot snapshot : snapshots) {
             result = 31L * result + snapshot.id.hashCode();
             result = 31L * result + snapshot.kind.hashCode();
             result = 31L * result + snapshot.amount;
@@ -154,7 +154,7 @@ final class OneBlockStateSynchronizer {
         private String name = "";
         private String localizedName = "";
 
-        private void add(OneBlockResourceState.ComponentSnapshot snapshot) {
+        private void add(ComponentSnapshot snapshot) {
             amount += Math.max(0L, snapshot.amount);
             capacity += Math.max(0L, snapshot.capacity);
             if (name.isEmpty() && !snapshot.name.isEmpty()) {

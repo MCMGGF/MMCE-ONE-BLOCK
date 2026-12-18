@@ -114,7 +114,7 @@ final class OneBlockCapabilityRouter {
             return 0;
         }
         int accepted = 0;
-        for (OneBlockResourceState.GasRuntime runtime : storage.gasRuntimes()) {
+        for (GasRuntime runtime : storage.gasRuntimes()) {
             if (runtime.ioType != IOType.INPUT || accepted >= stack.amount) {
                 continue;
             }
@@ -130,7 +130,7 @@ final class OneBlockCapabilityRouter {
         if (amount <= 0) {
             return null;
         }
-        for (OneBlockResourceState.GasRuntime runtime : storage.gasRuntimes()) {
+        for (GasRuntime runtime : storage.gasRuntimes()) {
             if (runtime.ioType != IOType.OUTPUT) {
                 continue;
             }
@@ -146,7 +146,7 @@ final class OneBlockCapabilityRouter {
         if (type == null) {
             return false;
         }
-        for (OneBlockResourceState.GasRuntime runtime : storage.gasRuntimes()) {
+        for (GasRuntime runtime : storage.gasRuntimes()) {
             if (runtime.ioType == IOType.INPUT && runtime.tank.canReceiveGas(side, type)) {
                 return true;
             }
@@ -158,7 +158,7 @@ final class OneBlockCapabilityRouter {
         if (type == null) {
             return false;
         }
-        for (OneBlockResourceState.GasRuntime runtime : storage.gasRuntimes()) {
+        for (GasRuntime runtime : storage.gasRuntimes()) {
             if (runtime.ioType == IOType.OUTPUT && runtime.tank.canDrawGas(side, type)) {
                 return true;
             }
@@ -169,7 +169,7 @@ final class OneBlockCapabilityRouter {
     @Nonnull
     GasTankInfo[] getTankInfo() {
         List<GasTankInfo> out = new ArrayList<GasTankInfo>();
-        for (OneBlockResourceState.GasRuntime runtime : storage.gasRuntimes()) {
+        for (GasRuntime runtime : storage.gasRuntimes()) {
             out.addAll(Arrays.asList(runtime.tank.getTankInfo()));
         }
         return out.toArray(new GasTankInfo[out.size()]);
@@ -240,10 +240,10 @@ final class OneBlockCapabilityRouter {
     }
 
     private static final class CombinedFluidHandler implements IFluidHandler {
-        private final List<OneBlockResourceState.FluidRuntime> runtimes;
+        private final List<FluidRuntime> runtimes;
 
-        private CombinedFluidHandler(List<OneBlockResourceState.FluidRuntime> runtimes) {
-            this.runtimes = new ArrayList<OneBlockResourceState.FluidRuntime>(runtimes);
+        private CombinedFluidHandler(List<FluidRuntime> runtimes) {
+            this.runtimes = new ArrayList<FluidRuntime>(runtimes);
         }
 
         @Override
@@ -252,7 +252,7 @@ final class OneBlockCapabilityRouter {
                 return 0;
             }
             int filled = 0;
-            for (OneBlockResourceState.FluidRuntime runtime : runtimes) {
+            for (FluidRuntime runtime : runtimes) {
                 if (runtime.ioType != IOType.INPUT || filled >= resource.amount) {
                     continue;
                 }
@@ -269,7 +269,7 @@ final class OneBlockCapabilityRouter {
             if (resource == null || resource.amount <= 0) {
                 return null;
             }
-            for (OneBlockResourceState.FluidRuntime runtime : runtimes) {
+            for (FluidRuntime runtime : runtimes) {
                 if (runtime.ioType != IOType.OUTPUT) {
                     continue;
                 }
@@ -287,7 +287,7 @@ final class OneBlockCapabilityRouter {
             if (maxDrain <= 0) {
                 return null;
             }
-            for (OneBlockResourceState.FluidRuntime runtime : runtimes) {
+            for (FluidRuntime runtime : runtimes) {
                 if (runtime.ioType != IOType.OUTPUT) {
                     continue;
                 }
@@ -302,7 +302,7 @@ final class OneBlockCapabilityRouter {
         @Override
         public IFluidTankProperties[] getTankProperties() {
             List<IFluidTankProperties> out = new ArrayList<IFluidTankProperties>();
-            for (OneBlockResourceState.FluidRuntime runtime : runtimes) {
+            for (FluidRuntime runtime : runtimes) {
                 for (IFluidTankProperties property : runtime.tank.getTankProperties()) {
                     out.add(new DirectionalFluidTankProperties(
                         property,
@@ -361,16 +361,16 @@ final class OneBlockCapabilityRouter {
     }
 
     private static final class CombinedEnergyStorage implements IEnergyStorage {
-        private final List<OneBlockResourceState.EnergyRuntime> runtimes;
+        private final List<EnergyRuntime> runtimes;
 
-        private CombinedEnergyStorage(List<OneBlockResourceState.EnergyRuntime> runtimes) {
-            this.runtimes = new ArrayList<OneBlockResourceState.EnergyRuntime>(runtimes);
+        private CombinedEnergyStorage(List<EnergyRuntime> runtimes) {
+            this.runtimes = new ArrayList<EnergyRuntime>(runtimes);
         }
 
         @Override
         public int receiveEnergy(int maxReceive, boolean simulate) {
             int accepted = 0;
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 if (runtime.ioType != IOType.INPUT || accepted >= maxReceive) {
                     continue;
                 }
@@ -382,7 +382,7 @@ final class OneBlockCapabilityRouter {
         @Override
         public int extractEnergy(int maxExtract, boolean simulate) {
             int extracted = 0;
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 if (runtime.ioType != IOType.OUTPUT || extracted >= maxExtract) {
                     continue;
                 }
@@ -394,7 +394,7 @@ final class OneBlockCapabilityRouter {
         @Override
         public int getEnergyStored() {
             long total = 0L;
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 total += runtime.handler.getCurrentEnergy();
             }
             return (int) Math.min(Integer.MAX_VALUE, total);
@@ -403,7 +403,7 @@ final class OneBlockCapabilityRouter {
         @Override
         public int getMaxEnergyStored() {
             long total = 0L;
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 total += runtime.handler.getMaxEnergy();
             }
             return (int) Math.min(Integer.MAX_VALUE, total);
@@ -411,7 +411,7 @@ final class OneBlockCapabilityRouter {
 
         @Override
         public boolean canExtract() {
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 if (runtime.ioType == IOType.OUTPUT) {
                     return true;
                 }
@@ -421,7 +421,7 @@ final class OneBlockCapabilityRouter {
 
         @Override
         public boolean canReceive() {
-            for (OneBlockResourceState.EnergyRuntime runtime : runtimes) {
+            for (EnergyRuntime runtime : runtimes) {
                 if (runtime.ioType == IOType.INPUT) {
                     return true;
                 }

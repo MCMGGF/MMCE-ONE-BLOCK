@@ -135,19 +135,19 @@ public final class MachineComponentStorage {
         return resources.getItemOutputSlots();
     }
 
-    synchronized List<OneBlockResourceState.FluidRuntime> fluidRuntimes() {
+    synchronized List<FluidRuntime> fluidRuntimes() {
         return resources.fluidRuntimes();
     }
 
-    synchronized List<OneBlockResourceState.GasRuntime> gasRuntimes() {
+    synchronized List<GasRuntime> gasRuntimes() {
         return resources.gasRuntimes();
     }
 
-    synchronized List<OneBlockResourceState.EnergyRuntime> energyRuntimes() {
+    synchronized List<EnergyRuntime> energyRuntimes() {
         return resources.energyRuntimes();
     }
 
-    synchronized List<OneBlockResourceState.ComponentSnapshot> snapshots() {
+    synchronized List<ComponentSnapshot> snapshots() {
         return resources.snapshots();
     }
 
